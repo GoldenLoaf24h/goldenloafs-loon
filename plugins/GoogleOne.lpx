@@ -1,0 +1,18 @@
+#!name = Google One
+#!desc = Google One AI 订阅套餐响应重写，支持切换促销 SKU 替换与 30TB/20TB 套餐 SKU 替换
+#!author = GoldenLoaf24h
+#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!loon_version = 3.5.1(978)
+#!date = 2026-11-23
+#!tag = Google One, Rewrite
+#!type = normal
+
+[Argument]
+mode = select,"ultra_promo","storage_sku",tag=重写模式,desc=ultra_promo：将 g1.ios.30tb.ai.pro.m 替换为 g1.ai.ultra.3months_ip_90p.acq；storage_sku：将 30tb.ai.pro.m 替换为 30tb.m 且 20tb.m.v2 替换为 20tb.m
+
+[Rewrite]
+response if ${mode} == "ultra_promo" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_90p.acq")
+response if ${mode} == "storage_sku" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace([/30tb\.ai\.pro\.m/, /20tb\.m\.v2/], ["30tb.m", "20tb.m"])
+
+[Mitm]
+hostname = one.google.com

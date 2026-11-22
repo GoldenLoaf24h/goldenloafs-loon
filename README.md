@@ -6,6 +6,7 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 
 - [`Astra-Loon.lcf`](Astra-Loon.lcf)：公开、脱敏版 Loon 配置。
 - [`icons/`](icons/)：Loon 策略组自定义图标。
+- [`plugins/`](plugins/)：Loon 插件集合（含 `GoogleOne.lpx`）。
 
 ## 使用
 
