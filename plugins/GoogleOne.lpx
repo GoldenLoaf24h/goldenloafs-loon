@@ -1,18 +1,54 @@
 #!name = Google One
-#!desc = Google One AI 订阅套餐响应重写，支持切换促销 SKU 替换与 30TB/20TB 套餐 SKU 替换
+#!desc = Google One AI 订阅套餐 SKU 响应重写，优先提供免费试用与多档首 3 月折扣及自定义 SKU 切换
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
 #!loon_version = 3.5.1(978)
-#!date = 2026-11-23
+#!date = 2026-11-27
 #!tag = Google One, Rewrite
 #!type = normal
 
 [Argument]
-mode = select,"ultra_promo","storage_sku",tag=重写模式,desc=ultra_promo：将 g1.ios.30tb.ai.pro.m 替换为 g1.ai.ultra.3months_ip_90p.acq；storage_sku：将 30tb.ai.pro.m 替换为 30tb.m 且 20tb.m.v2 替换为 20tb.m
+target_sku = select,"「免费12月」Ultra · g1.ai.ultra.12months_eft","「免费1月」Ultra · g1.ai.ultra.1month_eft","「免费12月」Pro · g1.ai.pro.12months_eft","「免费1月」Pro · g1.ai.pro.1month_eft","「免费12月」Play 20TB · g1.play.20tb.12months_eft","「免费1月」Play 20TB · g1.play.20tb.1month_eft","「免费12月」Play Pro · g1.play.ai.pro.12months_eft","「免费1月」Play Pro · g1.play.ai.pro.1month_eft","「首3月90%off」Ultra · g1.ai.ultra.3months_ip_90p.acq","「首3月90%off」30TB · g1.30tb.3months_ip_90p.acq","「首3月90%off」Pro · g1.ai.pro.3months_ip_90p.acq","「首3月90%off」Play 20TB · g1.play.20tb.3months_ip_90p.acq","「首3月85%off」Ultra · g1.ai.ultra.3months_ip_85p.acq","「首3月85%off」Pro · g1.ai.pro.3months_ip_85p.acq","「首3月85%off」Play 20TB · g1.play.20tb.3months_ip_85p.acq","「首3月85%off」Play Pro · g1.play.ai.pro.3months_ip_85p.acq","「首3月80%off」Ultra · g1.ai.ultra.3months_ip_80p.acq","「首3月80%off」Pro · g1.ai.pro.3months_ip_80p.acq","「首3月80%off」Play 20TB · g1.play.20tb.3months_ip_80p.acq","「首3月80%off」Play Pro · g1.play.ai.pro.3months_ip_80p.acq","「首3月75%off」Ultra · g1.ai.ultra.3months_ip_75p.acq","「首3月75%off」Pro · g1.ai.pro.3months_ip_75p.acq","「首3月75%off」Play 20TB · g1.play.20tb.3months_ip_75p.acq","「首3月75%off」Play Pro · g1.play.ai.pro.3months_ip_75p.acq","「年付」Ultra · g1.ai.ultra.annual","「月付」Ultra · g1.ai.ultra","「年付」Pro · g1.ai.pro.annual","「年付」Play 20TB · g1.play.20tb.annual","「年付」Play Pro · g1.play.ai.pro.annual","「自定义」使用下方自定义SKU",type=string,tag=目标套餐 SKU,desc=默认优先免费试用；按免费试用（12月/1月）→ 首3月折扣（90%/85%/80%/75% off）→ 年付/月付排序；将 g1.ios.30tb.ai.pro.m 替换为所选 SKU；带 Play 标记为 Google Play 渠道 SKU
+custom_sku = input,"",type=string,tag=自定义 SKU,desc=仅当上方选择「自定义」使用下方自定义SKU 时生效；填写完整 SKU（不能含空格）；留空不替换
 
 [Rewrite]
-response if ${mode} == "ultra_promo" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_90p.acq")
-response if ${mode} == "storage_sku" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace([/30tb\.ai\.pro\.m/, /20tb\.m\.v2/], ["30tb.m", "20tb.m"])
+# 免费试用（优先）
+response if ${target_sku} == "「免费12月」Ultra · g1.ai.ultra.12months_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.12months_eft")
+response if ${target_sku} == "「免费1月」Ultra · g1.ai.ultra.1month_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.1month_eft")
+response if ${target_sku} == "「免费12月」Pro · g1.ai.pro.12months_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.12months_eft")
+response if ${target_sku} == "「免费1月」Pro · g1.ai.pro.1month_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.1month_eft")
+response if ${target_sku} == "「免费12月」Play 20TB · g1.play.20tb.12months_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.12months_eft")
+response if ${target_sku} == "「免费1月」Play 20TB · g1.play.20tb.1month_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.1month_eft")
+response if ${target_sku} == "「免费12月」Play Pro · g1.play.ai.pro.12months_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.12months_eft")
+response if ${target_sku} == "「免费1月」Play Pro · g1.play.ai.pro.1month_eft" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.1month_eft")
+
+# 首 3 个月折扣（90% → 75% off）
+response if ${target_sku} == "「首3月90%off」Ultra · g1.ai.ultra.3months_ip_90p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_90p.acq")
+response if ${target_sku} == "「首3月90%off」30TB · g1.30tb.3months_ip_90p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.30tb.3months_ip_90p.acq")
+response if ${target_sku} == "「首3月90%off」Pro · g1.ai.pro.3months_ip_90p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.3months_ip_90p.acq")
+response if ${target_sku} == "「首3月90%off」Play 20TB · g1.play.20tb.3months_ip_90p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.3months_ip_90p.acq")
+response if ${target_sku} == "「首3月85%off」Ultra · g1.ai.ultra.3months_ip_85p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_85p.acq")
+response if ${target_sku} == "「首3月85%off」Pro · g1.ai.pro.3months_ip_85p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.3months_ip_85p.acq")
+response if ${target_sku} == "「首3月85%off」Play 20TB · g1.play.20tb.3months_ip_85p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.3months_ip_85p.acq")
+response if ${target_sku} == "「首3月85%off」Play Pro · g1.play.ai.pro.3months_ip_85p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.3months_ip_85p.acq")
+response if ${target_sku} == "「首3月80%off」Ultra · g1.ai.ultra.3months_ip_80p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_80p.acq")
+response if ${target_sku} == "「首3月80%off」Pro · g1.ai.pro.3months_ip_80p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.3months_ip_80p.acq")
+response if ${target_sku} == "「首3月80%off」Play 20TB · g1.play.20tb.3months_ip_80p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.3months_ip_80p.acq")
+response if ${target_sku} == "「首3月80%off」Play Pro · g1.play.ai.pro.3months_ip_80p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.3months_ip_80p.acq")
+response if ${target_sku} == "「首3月75%off」Ultra · g1.ai.ultra.3months_ip_75p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.3months_ip_75p.acq")
+response if ${target_sku} == "「首3月75%off」Pro · g1.ai.pro.3months_ip_75p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.3months_ip_75p.acq")
+response if ${target_sku} == "「首3月75%off」Play 20TB · g1.play.20tb.3months_ip_75p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.3months_ip_75p.acq")
+response if ${target_sku} == "「首3月75%off」Play Pro · g1.play.ai.pro.3months_ip_75p.acq" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.3months_ip_75p.acq")
+
+# 常规年付 / 月付
+response if ${target_sku} == "「年付」Ultra · g1.ai.ultra.annual" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra.annual")
+response if ${target_sku} == "「月付」Ultra · g1.ai.ultra" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.ultra")
+response if ${target_sku} == "「年付」Pro · g1.ai.pro.annual" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.ai.pro.annual")
+response if ${target_sku} == "「年付」Play 20TB · g1.play.20tb.annual" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.20tb.annual")
+response if ${target_sku} == "「年付」Play Pro · g1.play.ai.pro.annual" && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "g1.play.ai.pro.annual")
+
+# 自定义 SKU
+response if ${target_sku} == "「自定义」使用下方自定义SKU" && ${custom_sku} ~= /^\S+$/ && ${url} ~= /^https:\/\/one\.google\.com\/ai(?:\?.*)?$/ then response.body.replace(/g1\.ios\.30tb\.ai\.pro\.m/, "${custom_sku}")
 
 [Mitm]
 hostname = one.google.com
