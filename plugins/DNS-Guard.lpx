@@ -1,0 +1,33 @@
+#!name = DNS 防绕行
+#!desc = 拒绝常见应用自带的第三方 DNS 端点。与主配置的加密 DNS、53 端口接管及关闭查询回落配合使用。
+#!author = GoldenLoaf24h
+#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!system = iOS,iPadOS
+#!date = 2026-11-28
+
+[Rule]
+# DNS 服务专用域名。允许主配置中的 Cloudflare、Google 和 AliDNS。
+DOMAIN-SUFFIX,dns.nextdns.io,REJECT
+DOMAIN,dns.quad9.net,REJECT
+DOMAIN,dns10.quad9.net,REJECT
+DOMAIN,dns11.quad9.net,REJECT
+DOMAIN,dns12.quad9.net,REJECT
+DOMAIN,dns.adguard-dns.com,REJECT
+DOMAIN,unfiltered.adguard-dns.com,REJECT
+DOMAIN,family.adguard-dns.com,REJECT
+DOMAIN-SUFFIX,dns.controld.com,REJECT
+DOMAIN-SUFFIX,freedns.controld.com,REJECT
+DOMAIN,doh.opendns.com,REJECT
+DOMAIN,doh.familyshield.opendns.com,REJECT
+
+# DNS 专用 IPv4 地址，匹配时不发起额外解析。
+IP-CIDR,9.9.9.9/32,REJECT,no-resolve
+IP-CIDR,9.9.9.10/32,REJECT,no-resolve
+IP-CIDR,9.9.9.11/32,REJECT,no-resolve
+IP-CIDR,9.9.9.12/32,REJECT,no-resolve
+IP-CIDR,149.112.112.112/32,REJECT,no-resolve
+IP-CIDR,149.112.112.10/32,REJECT,no-resolve
+IP-CIDR,149.112.112.11/32,REJECT,no-resolve
+IP-CIDR,149.112.112.12/32,REJECT,no-resolve
+IP-CIDR,76.76.2.0/24,REJECT,no-resolve
+IP-CIDR,76.76.10.0/24,REJECT,no-resolve

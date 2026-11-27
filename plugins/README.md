@@ -4,6 +4,16 @@
 
 ## 插件列表
 
+### DNS 防绕行（`DNS-Guard.lpx`）
+
+在主配置接管普通 DNS 的基础上，拦截常见第三方解析器的专用域名及部分专用 IP。自带解析器的 App 可能改用系统解析，也可能报错，取决于 App 是否支持回退。
+
+[Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/DNS-Guard.lpx)
+
+配合 Loon 的加密 DNS、`hijack-dns = *:53` 和关闭“查询回落”使用。若自己的主配置使用插件列出的解析器，请先更换解析器或移除相应的拦截条目。规则可对进入 Loon 的已知端点生效。应用把 DoH 放在自定义 HTTPS 域名、共享 CDN 或绕过 VPN 的连接上时，仍需核对实际流量。
+
+专用 IP 资料见 [Quad9](https://docs.quad9.net/services/) 和 [Control D](https://docs.controld.com/docs/control-d-ip-ranges/)。
+
 ### Google One（`GoogleOne.lpx`）
 
 对 `https://one.google.com/ai`（含查询参数）的响应 Body 执行套餐 SKU 替换，将默认的 `g1.ios.30tb.ai.pro.m` 替换为下拉菜单选中的目标 SKU，并支持自定义 SKU 输入。

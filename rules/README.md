@@ -1,5 +1,17 @@
 # Siri AI 规则订阅
 
+同目录另有从 Astra 本地规则迁出的独立订阅。通过 `[Remote Rule]` 绑定原策略组。
+
+| 规则文件 | 策略组 |
+| --- | --- |
+| [Bybit.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Bybit.list) | `Bybit` |
+| [TikTok.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/TikTok.list) | `TikTok` |
+| [Game.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Game.list) | `Game` |
+| [GitHub-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/GitHub-Extra.list) | `GitHub` |
+| [Telegram-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Telegram-Extra.list) | `Telegram` |
+
+GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
+
 面向 Loon 的 Siri、Apple Intelligence、Private Cloud Compute 和 ChatGPT 扩展兼容规则，共 70 条。按使用者要求，保留相关 iCloud、CloudKit、Apple Account 及第三方共享依赖，不把它们仅因“与其他服务共用”而排除。
 
 ## 使用
