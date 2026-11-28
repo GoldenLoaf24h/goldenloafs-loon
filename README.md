@@ -4,25 +4,27 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 
 ## 文件
 
-- [`Astra-Loon.lcf`](Astra-Loon.lcf)：公开、脱敏版 Loon 配置。
+- [`MyLoon.lcf`](MyLoon.lcf)：公开、脱敏版 Loon 主配置。
+- [`plugins/`](plugins/)：Loon 插件集合（含 `DNS-Guard.lpx`、`GoogleOne.lpx`）。
+- [`rules/`](rules/)：Loon 独立分流规则订阅（含 `SiriAI.list`、服务补充规则等）。
 - [`icons/`](icons/)：Loon 策略组自定义图标。
-- [`plugins/`](plugins/)：Loon 插件集合（含 `GoogleOne.lpx`）。
 
 ## 使用
 
-1. 下载或复制 `Astra-Loon.lcf`。
+1. 下载或复制 `MyLoon.lcf`（Raw 地址：`https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/MyLoon.lcf`）。
 2. 在 `[Remote Proxy]` 段填入自己的机场订阅。
-3. 导入 Loon 后，建议设置：
+3. 导入 Loon 后，建议在 App 中核对以下设置：
    - 运行模式：`RULE`
-   - DoH 流量模式：`RULE`
-   - DNS 查询回落：关闭
+   - DoH 流量模式：`DIRECT`（主配置默认使用 `dns.alidns.com` 与 `doh.pub` 国内加密直连；海外与兜底域名走节点远端解析）
+   - 包含系统 DNS 地址：关闭（`OFF`）
+   - DNS 查询回落：关闭（`OFF`）
 
 公开配置已删除真实机场订阅、机场专用解析域名和个人 MitM 证书。导入后仅保留规则、策略组和插件结构，因此需要自行添加订阅才能获得节点。
 
 ## 图标集合
 
 图标统一按常见 Loon/Qure 资源规格整理为 `144×144` RGBA PNG。
-仓库中的 `Astra-Loon.lcf` 已将 `Siri AI` 策略组直接绑定到 `siri.png`。
+仓库中的 `MyLoon.lcf` 已将 `Siri AI` 策略组直接绑定到 `siri.png`。
 
 在 Loon 的“策略 → 图标集合 → 添加”中，应导入 JSON 索引，而不是单张 PNG：
 

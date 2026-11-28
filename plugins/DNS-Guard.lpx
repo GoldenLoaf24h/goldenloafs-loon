@@ -1,26 +1,46 @@
 #!name = DNS 防绕行
-#!desc = 拒绝常见应用自带的第三方 DNS 端点。与主配置的加密 DNS、53 端口接管及关闭查询回落配合使用。
+#!desc = 拒绝常见应用内置的第三方 DoH/DoT 解析端点，避免绕过 Loon FakeIP 分流与去广告规则。默认放行 AliDNS、DNSPod（doh.pub）与 Apple 系统解析。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
 #!system = iOS,iPadOS
 #!date = 2026-11-28
 
 [Rule]
-# DNS 服务专用域名。允许主配置中的 Cloudflare、Google 和 AliDNS。
+# 第三方 DoH/DoT 专用域名。默认放行主配置使用的 AliDNS（dns.alidns.com）、DNSPod（doh.pub）及 Apple 系统 DNS；不拦截 1.1.1.1/8.8.8.8 裸 IP 以免误伤测速或 WARP。
+# Cloudflare DoH/DoT
+DOMAIN-SUFFIX,cloudflare-dns.com,REJECT
+DOMAIN,one.one.one.one,REJECT
+
+# Google DoH/DoT
+DOMAIN,dns.google,REJECT
+DOMAIN,dns64.dns.google,REJECT
+DOMAIN,dns.google.com,REJECT
+
+# NextDNS / Quad9 / AdGuard / Control D / OpenDNS / Mullvad
 DOMAIN-SUFFIX,dns.nextdns.io,REJECT
 DOMAIN,dns.quad9.net,REJECT
+DOMAIN,dns9.quad9.net,REJECT
 DOMAIN,dns10.quad9.net,REJECT
 DOMAIN,dns11.quad9.net,REJECT
 DOMAIN,dns12.quad9.net,REJECT
 DOMAIN,dns.adguard-dns.com,REJECT
 DOMAIN,unfiltered.adguard-dns.com,REJECT
 DOMAIN,family.adguard-dns.com,REJECT
+DOMAIN,dns.adguard.com,REJECT
 DOMAIN-SUFFIX,dns.controld.com,REJECT
 DOMAIN-SUFFIX,freedns.controld.com,REJECT
 DOMAIN,doh.opendns.com,REJECT
 DOMAIN,doh.familyshield.opendns.com,REJECT
+DOMAIN,doh.sandbox.opendns.com,REJECT
+DOMAIN-SUFFIX,dns.mullvad.net,REJECT
 
-# DNS 专用 IPv4 地址，匹配时不发起额外解析。
+# 其他常见第三方公共 DoH/DoT
+DOMAIN,doh.360.cn,REJECT
+DOMAIN,dot.360.cn,REJECT
+DOMAIN,doh.dns.sb,REJECT
+DOMAIN,dns.sb,REJECT
+
+# 专用 DNS IPv4 地址（Quad9 / Control D），匹配时不发起额外解析。
 IP-CIDR,9.9.9.9/32,REJECT,no-resolve
 IP-CIDR,9.9.9.10/32,REJECT,no-resolve
 IP-CIDR,9.9.9.11/32,REJECT,no-resolve

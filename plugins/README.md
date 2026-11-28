@@ -6,11 +6,19 @@
 
 ### DNS 防绕行（`DNS-Guard.lpx`）
 
-在主配置接管普通 DNS 的基础上，拦截常见第三方解析器的专用域名及部分专用 IP。自带解析器的 App 可能改用系统解析，也可能报错，取决于 App 是否支持回退。
+定位是阻止 App 内置的第三方 DoH/DoT 解析端点绕过 Loon 的 FakeIP、域名分流与去广告规则，而不是替代主配置去拦截运营商明文 DNS。当前共 35 条精确规则，覆盖 Cloudflare、Google、NextDNS、Quad9、AdGuard、Control D、OpenDNS、Mullvad、360、DNS.SB 的常见 DoH/DoT 专用域名，以及 Quad9 和 Control D 的专用 IPv4 解析地址。
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/DNS-Guard.lpx)
 
-配合 Loon 的加密 DNS、`hijack-dns = *:53` 和关闭“查询回落”使用。若自己的主配置使用插件列出的解析器，请先更换解析器或移除相应的拦截条目。规则可对进入 Loon 的已知端点生效。应用把 DoH 放在自定义 HTTPS 域名、共享 CDN 或绕过 VPN 的连接上时，仍需核对实际流量。
+配合 `MyLoon.lcf` 的国内加密直连 DNS（`dns.alidns.com`、`doh.pub`，App 侧 DoH 流量模式设为 `DIRECT`）、`hijack-dns = *:53`、`disable-udp-ports = 853,784,8853`、TCP 53/853 拦截，以及关闭“包含系统 DNS 地址”与“查询回落”一起使用；国内 App 的 HTTPDNS 由主配置中的 `Block_HTTPDNS.lpx` 互补处理。
+
+明确放行的范围与边界：
+
+- **放行主配置 DoH**：默认放行 `dns.alidns.com` 与 `doh.pub`；如果你自己的主配置改用了插件拦截列表里的解析器，请先移除对应拦截条目。
+- **不拦截裸 IP**：不拦截 `1.1.1.1`、`8.8.8.8` 等公共裸 IP，避免误伤测速、WARP 或普通 HTTPS 访问。
+- **不拦截 Apple 系统解析**：不拦截 `doh.dns.apple.com`、`mask.icloud.com` 等系统与 iCloud/Private Relay 相关域名。
+- **不加入 Firefox Canary 域名**：未加入 `use-application-dns.net`，因为主配置使用 `dns-reject-mode = LoopbackIP`（返回回环地址而非 `NXDOMAIN`），拦截后无法触发 Firefox 自动关闭内置 DoH 的机制。
+- **适用边界**：插件仅对进入 Loon 隧道的已知第三方 DoH/DoT 端点生效，用于防止绕过 FakeIP，不等同于阻止一切形式的 DNS 暴露。若应用将 DoH 放在自有业务域名、共享 CDN 上，或绕过系统 VPN 直连，仍需通过实际连接日志核对；自带解析器的 App 被拒后可能回退系统解析，也可能直接报错。
 
 专用 IP 资料见 [Quad9](https://docs.quad9.net/services/) 和 [Control D](https://docs.controld.com/docs/control-d-ip-ranges/)。
 
