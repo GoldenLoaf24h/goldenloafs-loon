@@ -9,8 +9,19 @@
 | [Game.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Game.list) | `Game` |
 | [GitHub-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/GitHub-Extra.list) | `GitHub` |
 | [Telegram-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Telegram-Extra.list) | `Telegram` |
+| [YouTube-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list) | `YouTube` |
+| [Google-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Google-Extra.list) | `Google` |
+| [ChatGPT-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT-Extra.list) | `ChatGPT` |
+| [Media.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list) | `海外流媒体` |
+| [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `故障转移` |
 
 GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
+
+YouTube 与 Google 的顺序是 `YouTube-Extra → Google-Extra → LoonKit YouTube → 通用 Google`。YouTube 专用主机先匹配，`gvt1.com`、`gvt2.com` 等共享 CDN 交给 Google。AppleIntelligence 放在 ChatGPT-Extra 前面，负责两者共用的 OpenAI 域名。
+
+`Media.list` 覆盖 Disney+、Hulu、HBO Max、Prime Video、Twitch、Spotify、巴哈姆特、Crunchyroll 和 DAZN 的主要服务及部分专用 CDN，Netflix 单独订阅后绑定同组。所有 CDN 条目按服务域名或主机匹配。
+
+规则目录参考 [ShuntRules](https://github.com/luestr/ShuntRules) 和 [wool_scripts](https://github.com/fmz200/wool_scripts/blob/main/README-RULE.md)。具体域名对照 [LoonKit](https://github.com/YohakuSama/loonkit)、[MetaCubeX](https://github.com/MetaCubeX/meta-rules-dat/tree/meta/geo/geosite)、[blackmatrix7](https://github.com/blackmatrix7/ios_rule_script/tree/master/rule/Loon)、[v2fly](https://github.com/v2fly/domain-list-community/blob/master/data/bybit) 和 [Bybit REST](https://bybit-exchange.github.io/docs/v5/guide)／[WebSocket 文档](https://bybit-exchange.github.io/docs/v5/ws/connect)。
 
 面向 Loon 的 Siri、Apple Intelligence、Private Cloud Compute 和 ChatGPT 扩展兼容规则，共 70 条。按使用者要求，保留相关 iCloud、CloudKit、Apple Account 及第三方共享依赖，不把它们仅因“与其他服务共用”而排除。
 

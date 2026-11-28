@@ -1,0 +1,7 @@
+# NAME: ChatGPT-Extra
+# TOTAL: 4
+# LoonKit ChatGPT domains outside the higher-priority Siri AI coverage
+DOMAIN-SUFFIX,chat.com
+DOMAIN-SUFFIX,chatgpt.site
+DOMAIN-SUFFIX,openai.org
+DOMAIN-SUFFIX,sora.com

@@ -1,5 +1,6 @@
 # NAME: Bybit
-# TOTAL: 14
+# TOTAL: 35
+# Bybit V5 REST/WebSocket endpoints and v2fly/domain-list-community:data/bybit
 DOMAIN,monitor-frontend-collector.a.bybit-aws.com
 DOMAIN-SUFFIX,bybit.com
 DOMAIN-SUFFIX,bybit.biz
@@ -14,3 +15,24 @@ DOMAIN-SUFFIX,bybit.com.br
 DOMAIN-SUFFIX,bybitapi.com
 DOMAIN-SUFFIX,bybit.net
 DOMAIN-SUFFIX,bybits.org
+DOMAIN-SUFFIX,bycsi.com
+DOMAIN-SUFFIX,bytick.com
+DOMAIN-SUFFIX,byapis.com
+DOMAIN-SUFFIX,bycbe.com
+DOMAIN-SUFFIX,bymj.io
+DOMAIN-SUFFIX,bybit-global.com
+DOMAIN-SUFFIX,bybitglobal.com
+DOMAIN,bybit-exchange.github.io
+DOMAIN,bybit.ada.support
+DOMAIN-SUFFIX,bybit.tr
+DOMAIN-SUFFIX,bybit.kz
+DOMAIN-SUFFIX,bybitgeorgia.ge
+DOMAIN-SUFFIX,bybit.ae
+DOMAIN-SUFFIX,bybit.eu
+DOMAIN-SUFFIX,bybit.id
+DOMAIN,api.manepa.jp
+DOMAIN,api-testnet.manepa.jp
+DOMAIN,stream.manepa.jp
+DOMAIN,api.spark-fintech.com
+DOMAIN,stream.spark-fintech.com
+DOMAIN,stream.bybit-tr.com

@@ -1,0 +1,6 @@
+# NAME: YouTube-Extra
+# TOTAL: 3
+# Place these YouTube-specific hosts before the shared Google CDN rules.
+DOMAIN,yt3.ggpht.com
+DOMAIN,yt4.ggpht.com
+DOMAIN,yt3.ggpht.cn
