@@ -1,7 +1,48 @@
 # NAME: ChatGPT-Extra
-# TOTAL: 4
-# LoonKit ChatGPT domains outside the higher-priority Siri AI coverage
+# TOTAL: 45
+# OpenAI, ChatGPT, Sora, and associated service endpoints. Bind to ChatGPT.
 DOMAIN-SUFFIX,chat.com
 DOMAIN-SUFFIX,chatgpt.site
 DOMAIN-SUFFIX,openai.org
 DOMAIN-SUFFIX,sora.com
+DOMAIN-SUFFIX,openai.com
+DOMAIN-SUFFIX,chatgpt.com
+DOMAIN-SUFFIX,oaistatic.com
+DOMAIN-SUFFIX,oaiusercontent.com
+DOMAIN-SUFFIX,oaistatsig.com
+DOMAIN-SUFFIX,openai.com.cdn.cloudflare.net
+DOMAIN-SUFFIX,chatgpt.livekit.cloud
+DOMAIN-SUFFIX,host.livekit.cloud
+DOMAIN-SUFFIX,turn.livekit.cloud
+DOMAIN,cdn.openaimerge.com
+DOMAIN,openaiassets.blob.core.windows.net
+DOMAIN,openaiapi-site.azureedge.net
+DOMAIN,openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net
+DOMAIN,openaicomproductionae4b.blob.core.windows.net
+DOMAIN,production-openaicom-storage.azureedge.net
+DOMAIN,openaicom.imgix.net
+DOMAIN-SUFFIX,auth0.com
+DOMAIN-SUFFIX,openai-api.arkoselabs.com
+DOMAIN-SUFFIX,client-api.arkoselabs.com
+DOMAIN,cdn.workos.com
+DOMAIN,forwarder.workos.com
+DOMAIN,frontend-apps-multi-region.workos.com
+DOMAIN,setup.workos.com
+DOMAIN,images.workoscdn.com
+DOMAIN,workos.imgix.net
+DOMAIN,humb.apple.com
+DOMAIN-SUFFIX,appattest.apple.com
+DOMAIN-SUFFIX,identrust.com
+DOMAIN-SUFFIX,api.statsig.com
+DOMAIN-SUFFIX,events.statsigapi.net
+DOMAIN-SUFFIX,featuregates.org
+DOMAIN-SUFFIX,intercom.io
+DOMAIN-SUFFIX,intercomcdn.com
+DOMAIN-SUFFIX,ct.sendgrid.net
+DOMAIN,js.stripe.com
+DOMAIN-SUFFIX,browser-intake-datadoghq.com
+DOMAIN,o207216.ingest.sentry.io
+DOMAIN,o33249.ingest.sentry.io
+DOMAIN,o33249.ingest.us.sentry.io
+DOMAIN,static.cloudflareinsights.com
+DOMAIN,openai.qualtrics.com
