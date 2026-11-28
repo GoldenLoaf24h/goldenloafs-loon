@@ -16,6 +16,21 @@
 img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/siri.png
 ```
 
+## 考考鸭
+
+![考考鸭](kaokaoya.png)
+
+- 文件：`kaokaoya.png`
+- 格式：PNG
+- 尺寸：`144×144`
+- 色彩：RGBA（已去除原图四角白底，保留圆角透明边缘）
+
+在 Loon 策略组或插件中使用：
+
+```text
+img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png
+```
+
 如果要把整个目录作为 Loon 图标集合导入，请使用 JSON 索引：
 
 ```text

@@ -4,6 +4,10 @@
     {
       "name": "Siri.png",
       "url": "https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/siri.png"
+    },
+    {
+      "name": "考考鸭.png",
+      "url": "https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png"
     }
   ],
   "description": "GoldenLoaf 的 Loon 自定义策略组图标集"
