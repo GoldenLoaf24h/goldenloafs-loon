@@ -1,6 +1,7 @@
-# NAME: ChatGPT-Extra
-# TOTAL: 45
-# OpenAI, ChatGPT, Sora, and associated service endpoints. Bind to ChatGPT.
+# NAME: ChatGPT
+# TOTAL: 46
+# Standalone Loon rules for ChatGPT, OpenAI services and their dependencies.
+# Bind this subscription to the ChatGPT policy.
 DOMAIN-SUFFIX,chat.com
 DOMAIN-SUFFIX,chatgpt.site
 DOMAIN-SUFFIX,openai.org
@@ -22,6 +23,7 @@ DOMAIN,openaicomproductionae4b.blob.core.windows.net
 DOMAIN,production-openaicom-storage.azureedge.net
 DOMAIN,openaicom.imgix.net
 DOMAIN-SUFFIX,auth0.com
+DOMAIN,challenges.cloudflare.com
 DOMAIN-SUFFIX,openai-api.arkoselabs.com
 DOMAIN-SUFFIX,client-api.arkoselabs.com
 DOMAIN,cdn.workos.com

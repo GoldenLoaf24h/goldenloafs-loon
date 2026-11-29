@@ -151,11 +151,11 @@ FINAL,兜底分流
 
 [Remote Rule]
 # 广告拦截和专用服务优先。国内直连放在专用规则后，未命中继续走 FINAL。
-# Siri AI 优先处理共享依赖，ChatGPT-Extra 补充其余 OpenAI 服务。
+# Siri AI 管理 Apple Intelligence 和 Apple 共享依赖。ChatGPT.list 管理 ChatGPT／OpenAI 相关域名。
 https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Surge-RULE-SET.list, policy=全球拦截, tag=广告拦截, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/SiriAI.list, policy=Siri AI, tag=AppleIntelligence, enabled=true
 https://cdn.jsdelivr.net/gh/VPSDance/ai-proxy-rules@main/rules/loon/anthropic.list, policy=Claude, tag=Anthropic, enabled=true
-https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT-Extra.list, policy=ChatGPT, tag=ChatGPT-Extra, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT.list, policy=ChatGPT, tag=ChatGPT, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Gemini.lsr, policy=Gemini, tag=Gemini, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/AIScoped.lsr, policy=AI, tag=AIScoped, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/DomesticAI.lsr, policy=DIRECT, tag=DomesticAI, enabled=true

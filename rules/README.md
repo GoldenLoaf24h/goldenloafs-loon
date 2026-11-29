@@ -11,13 +11,15 @@
 | [Telegram-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Telegram-Extra.list) | `Telegram` |
 | [YouTube-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list) | `YouTube` |
 | [Google-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Google-Extra.list) | `Google` |
-| [ChatGPT-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT-Extra.list) | `ChatGPT` |
+| [ChatGPT.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT.list) | `ChatGPT` |
 | [Media.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list) | `海外流媒体` |
 | [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `故障转移` |
 
 GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
 
-YouTube 与 Google 的顺序是 `YouTube-Extra → Google-Extra → LoonKit YouTube → 通用 Google`。YouTube 专用主机先匹配，`gvt1.com`、`gvt2.com` 等共享 CDN 交给 Google。ChatGPT-Extra 保留原订阅地址，集中处理 ChatGPT、OpenAI 和 Sora 相关域名。Astra 的本地 Cloudflare 验证规则仍指向家宽组。
+YouTube 与 Google 的顺序是 `YouTube-Extra → Google-Extra → LoonKit YouTube → 通用 Google`。YouTube 专用主机先匹配，`gvt1.com`、`gvt2.com` 等共享 CDN 交给 Google。
+
+`ChatGPT.list` 可独立订阅，覆盖 ChatGPT、OpenAI 服务及登录、静态资源、附件和验证相关域名。在 Loon 中用它替换原来的 ChatGPT 补充订阅，策略选择 `ChatGPT`。MyLoon 的本地 Cloudflare 验证规则优先使用家宽组。
 
 `Media.list` 覆盖 Disney+、Hulu、HBO Max、Prime Video、Twitch、Spotify、巴哈姆特、Crunchyroll 和 DAZN 的主要服务及部分专用 CDN，Netflix 单独订阅后绑定同组。所有 CDN 条目按服务域名或主机匹配。
 
@@ -48,7 +50,7 @@ https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Siri
 - Siri/PCC 核心：Siri 请求、Search、Cloudflare/Fastly/Akamai Apple Relay 与 Apple Intelligence 扩展。
 - 共享依赖：CloudKit、iCloud 内容、Private Relay、Apple DNS、账户认证，以及原清单中的定位、内容和更新服务。后者作为社区兼容项保留，不宣称全是 Apple 官方认定的 Siri 必需域名。
 - 语义去重：`apple-dns.net` 覆盖 `mask-api.fe/fe2.apple-dns.net`、`mask-t.apple-dns.net`、`apple-relay.mask.apple-dns.net` 等。`ls.apple.com` 覆盖 `gspe1-ssl.ls.apple.com`。`apple-cloudkit.com` 覆盖其 `api` 和 `cdn` 子域。
-- 2026-11-28 将 ChatGPT 依赖迁入 `ChatGPT-Extra.list`，并将 `itunes.apple.com` 与 `apps.mzstatic.com` 从 Siri AI 移出，恢复商店下载走直连。
+- 2026-11-28 将 ChatGPT 依赖移至独立订阅，并将 `itunes.apple.com` 与 `apps.mzstatic.com` 从 Siri AI 移出，恢复商店下载走直连。
 - 未加入 `smp-device-content.apple.com`：Apple 官方用途是 ID Verifier；未加入 `ai.com`：截至整理日期，官网为独立 AI 产品，并非 OpenAI 的 Siri 扩展依赖。
 - 将原 `DOMAIN-KEYWORD,siri` 改为明确的 Siri 域名，避免任意包含 `siri` 字符的无关网站命中。没有扩大到整个 Apple、iCloud、Cloudflare、Amazon 域名空间或云服务商 ASN/IP 段。
 
