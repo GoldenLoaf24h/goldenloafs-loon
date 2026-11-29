@@ -156,9 +156,9 @@ https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWA
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/SiriAI.list, policy=Siri AI, tag=AppleIntelligence, enabled=true
 https://cdn.jsdelivr.net/gh/VPSDance/ai-proxy-rules@main/rules/loon/anthropic.list, policy=Claude, tag=Anthropic, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT.list, policy=ChatGPT, tag=ChatGPT, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Gemini.lsr, policy=Gemini, tag=Gemini, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/AIScoped.lsr, policy=AI, tag=AIScoped, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/DomesticAI.lsr, policy=DIRECT, tag=DomesticAI, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Gemini.list, policy=Gemini, tag=Gemini, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/DomesticAI.list, policy=DIRECT, tag=DomesticAI, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/AI.list, policy=AI, tag=AI, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Bybit.list, policy=Bybit, tag=Bybit, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list, policy=YouTube, tag=YouTube-Extra, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Google-Extra.list, policy=Google, tag=Google-Extra, enabled=true
@@ -201,66 +201,77 @@ doh.pub = 1.12.12.12
 
 
 [Plugin]
+# 插件规则优先于远程规则；考考鸭与 WeatherKit 会提交 MITM 响应修改。
+
+# 网络与连接
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/DNS-Guard.lpx, enabled=true
-https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GitHub-Mirror.lpx, enabled=true
-https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Alipay-UJing.lpx, enabled=true
-https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GoogleOne.lpx, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Google.png, enabled=false
-https://kelee.one/Tool/Loon/Lpx/Remove_ads_by_keli.lpx, enabled=true
-https://github.com/NSRingo/WeatherKit/releases/download/v4.0.0-beta4/iRingo.WeatherKit.lpx, enabled=true
-https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-cookie/paperclip-cookie.lpx, enabled=false
-https://yfamilys.com/plugin/DisableUpdate.plugin, enabled=false
+https://kelee.one/Tool/Loon/Lpx/Block_HTTPDNS.lpx, pin=true, enabled=true
 https://loon.103516.xyz/Plugin/SkipProxy.lpx, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx, enabled=false
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GitHub-Mirror.lpx, enabled=true
+https://yfamilys.com/plugin/DisableUpdate.plugin, enabled=false
+
+# 专用复写与服务
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Alipay-UJing.lpx, enabled=true
+http://script.hub/file/_start_/https://raw.githubusercontent.com/NobyDa/Script/master/QuantumultX/Snippet/GoogleCAPTCHA.snippet/_end_/GoogleCAPTCHA.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=谷歌防人机验证, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Google.png, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GoogleOne.lpx, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Google.png, enabled=false
+https://github.com/NSRingo/WeatherKit/releases/download/v4.0.0-beta4/iRingo.WeatherKit.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/JD_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/JD_Price.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/YouTube_remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/YouTubeSubtitlesTranslation.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/WexinMiniPrograms_Remove_ads.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Weixin_external_links_unlock.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Weixin_Official_Accounts_remove_ads.lpx, enabled=true
 https://loon.103516.xyz/Plugin/Redirect.lpx, enabled=true
-https://loon.103516.xyz/Plugin/StartUpAds.lpx, enabled=true
-https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-checkin/paperclip-checkin.lpx, enabled=true
-https://loon.103516.xyz/Plugin/ChinaMobile.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/TelegramRedirect.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/QQ_Redirect.lpx, enabled=true
+
+# 单应用优化
 https://gist.github.com/RavelloH/68ed0626dae69a1ce7c8ad6887087ea1/raw/loon.plugin, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Reddit.png, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Reddit_remove_ads.lpx, enabled=true
 https://loon.103516.xyz/Plugin/NeteaseMusic.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/NeteaseCloudMusic_remove_ads.lpx, enabled=true
 https://loon.103516.xyz/Plugin/BaiduNetDisk.lpx, enabled=true
-https://raw.githubusercontent.com/Zerolost/scripting-script/main/ModuleDock/Scriptable2Scripting.plugin, enabled=true
 https://kelee.one/Tool/Loon/Lpx/CoolApk_remove_ads.lpx, enabled=true
 https://yfamilys.com/plugin/CamScanner.plugin, enabled=true
-http://script.hub/file/_start_/https://raw.githubusercontent.com/NobyDa/Script/master/QuantumultX/Snippet/GoogleCAPTCHA.snippet/_end_/GoogleCAPTCHA.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=谷歌防人机验证, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Google.png, enabled=true
-https://raw.githubusercontent.com/MaYIHEI/patch/refs/heads/main/scripting/loon-panel/loon/loon-panel.lpx, tag=loon-panel, enabled=true
-https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/ipquality-web-test/ipquality-web-test.lpx?v=poc12, enabled=true
-https://kelee.one/Tool/Loon/Lpx/QuickSearch.lpx, enabled=false
-https://kelee.one/Tool/Loon/Lpx/NodeLinkCheck.lpx, enabled=false
-https://kelee.one/Tool/Loon/Lpx/Block_HTTPDNS.lpx, pin=true, enabled=true
-https://kelee.one/Tool/Loon/Lpx/BlockAdvertisers.lpx, pin=true, enabled=true
 https://kelee.one/Tool/Loon/Lpx/SuZhouCitizenCard_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/ChaoXingStudy_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/RedPaper_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/FleaMarket_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/WexinMiniPrograms_Remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/Weixin_external_links_unlock.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/Weixin_Official_Accounts_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/NeteaseCloudMusic_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Taobao_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/ShandongSchool_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/LuckinCoffee_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/PinDuoDuo_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/JDWaimai_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/JD_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/JD_Price.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/MrHema_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Amap_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/DiDi_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Cainiao_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Bilibili_remove_ads.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/BaiduSearchWebpage_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/YouTube_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/YouTubeSubtitlesTranslation.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/WARP_Node_Query.lpx, enabled=false
 https://kelee.one/Tool/Loon/Lpx/WakeupSchedule_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/TelegramRedirect.lpx, enabled=false
-https://kelee.one/Tool/Loon/Lpx/Reddit_remove_ads.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/QQ_Redirect.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/BoxJs.lpx, policy=DIRECT, enabled=true
 https://kelee.one/Tool/Loon/Lpx/12306_remove_ads.lpx, enabled=true
-# 插件规则优先于远程规则；考考鸭与 WeatherKit 会提交 MITM 响应修改。
-http://script.hub/file/_start_/https://raw.githubusercontent.com/WeiGiegie/666/main/kaokaoya.js/_end_/kaokaoya.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=Kaokaoya, img-url=https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png, enabled=true
+
+# 通用广告与隐私规则
+https://loon.103516.xyz/Plugin/StartUpAds.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/Remove_ads_by_keli.lpx, enabled=true
+https://kelee.one/Tool/Loon/Lpx/BlockAdvertisers.lpx, pin=true, enabled=true
+
+# 工具、面板与定时任务
+https://raw.githubusercontent.com/Zerolost/scripting-script/main/ModuleDock/Scriptable2Scripting.plugin, enabled=true
+https://raw.githubusercontent.com/MaYIHEI/patch/refs/heads/main/scripting/loon-panel/loon/loon-panel.lpx, tag=loon-panel, enabled=true
+https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/ipquality-web-test/ipquality-web-test.lpx?v=poc12, enabled=true
+https://kelee.one/Tool/Loon/Lpx/QuickSearch.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/NodeLinkCheck.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/WARP_Node_Query.lpx, enabled=false
+https://kelee.one/Tool/Loon/Lpx/BoxJs.lpx, policy=DIRECT, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Sub-Store.lpx, policy=时延优选, tag=Sub-Store, enabled=true
 https://loon.103516.xyz/Plugin/Script-Hub.lpx, policy=时延优选, tag=Script-Hub, enabled=true
+https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-cookie/paperclip-cookie.lpx, enabled=false
+https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-checkin/paperclip-checkin.lpx, enabled=true
+https://loon.103516.xyz/Plugin/ChinaMobile.lpx, enabled=false
+http://script.hub/file/_start_/https://raw.githubusercontent.com/WeiGiegie/666/main/kaokaoya.js/_end_/kaokaoya.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=Kaokaoya, img-url=https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png, enabled=true
 
 [MITM]
 skip-server-cert-verify = false

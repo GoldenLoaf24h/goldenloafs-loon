@@ -12,6 +12,9 @@
 | [YouTube-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list) | `YouTube` |
 | [Google-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Google-Extra.list) | `Google` |
 | [ChatGPT.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT.list) | `ChatGPT` |
+| [Gemini.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Gemini.list) | `Gemini` |
+| [DomesticAI.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/DomesticAI.list) | `DIRECT` |
+| [AI.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/AI.list) | `AI` |
 | [Media.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list) | `海外流媒体` |
 | [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `故障转移` |
 
@@ -20,6 +23,10 @@ GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
 YouTube 与 Google 的顺序是 `YouTube-Extra → Google-Extra → LoonKit YouTube → 通用 Google`。YouTube 专用主机先匹配，`gvt1.com`、`gvt2.com` 等共享 CDN 交给 Google。
 
 `ChatGPT.list` 可独立订阅，覆盖 ChatGPT、OpenAI 服务及登录、静态资源、附件和验证相关域名。在 Loon 中用它替换原来的 ChatGPT 补充订阅，策略选择 `ChatGPT`。MyLoon 的本地 Cloudflare 验证规则优先使用家宽组。
+
+AI 专用规则先匹配，国内 AI 直连在通用海外 AI 之前。`Gemini.list` 同时覆盖 AI Studio、NotebookLM 和 Antigravity。`AI.list` 处理 Cursor、Copilot、Perplexity、Grok、OpenRouter、Midjourney 等其他海外服务。新增列表采用域名匹配，并排除共享云平台整段及通用 IP 段。Claude 继续订阅 VPSDance 的独立规则。
+
+整理参考 [VPSDance 原始规则](https://github.com/VPSDance/ai-proxy-rules/tree/a4b6c678e48da9ba10183ebd02129b0a5bee8ca6/rules/loon) 与现有 LoonKit 条目。相关许可见 [VPSDance-LICENSE.txt](VPSDance-LICENSE.txt)。
 
 `Media.list` 覆盖 Disney+、Hulu、HBO Max、Prime Video、Twitch、Spotify、巴哈姆特、Crunchyroll 和 DAZN 的主要服务及部分专用 CDN，Netflix 单独订阅后绑定同组。所有 CDN 条目按服务域名或主机匹配。
 

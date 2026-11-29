@@ -24,7 +24,7 @@
 
 ### GitHub 镜像加速（`GitHub-Mirror.lpx`）
 
-自动在直连下探测可用 GitHub 镜像并择优切换，通过 `302` 重定向将 GitHub Raw、Release 附件和源码包下载转给最快直连镜像，减少机场代理流量消耗。
+有公开 GitHub 文件下载时才进行直连探测，通过 `302` 将请求交给该类型测速最快的可用镜像。
 
 - **Raw 地址**：
   ```text
@@ -38,11 +38,18 @@
 
 #### 工作方式与边界
 
-- **双阶段直连探测**：所有测速请求显式通过 `node: "DIRECT"` 发出并开启严格证书校验（`insecure: false`）。第一阶段并发探测全部候选镜像的轻量 Raw 文件（约 220 字节），校验返回码与正文防劫持；第二阶段对最快的 3 个镜像探测轻量 Release 校验文件（76 字节），确认 `github.com → release-assets.githubusercontent.com` 跳转链完整可用后按综合延迟选出最快节点。
-- **内置候选池与直连规则**：内置 `hk.gh-proxy.org`、`cdn.gh-proxy.org`、`edgeone.gh-proxy.org`、`gh-proxy.org`、`gh-proxy.com`、`ghfile.geekertao.top`、`ghproxy.net`、`ghfast.top`，插件自带这 5 个根域名的 `DIRECT` 规则；也支持在参数 `custom_mirrors` 中追加自定义镜像。
-- **自动与手动触发**：默认每 30 分钟 Cron 复测、切换 Wi-Fi/蜂窝网络自动复测（60 秒防抖），并可在插件页一键运行「GitHub 镜像立即测速」查看各节点直连延迟榜。
-- **安全与降级**：仅拦截 `GET`/`HEAD` 下载路径，不触碰普通网页、登录页和 `api.github.com`；携带 `Authorization` 鉴权头的私有仓库请求自动放行不走镜像；链接携带 `direct_github=1` 查询参数可临时跳过加速；若当前全部直连镜像均不可用，自动放行回退原 `GitHub` 策略组。
-- **依赖与限制**：需开启 MitM 并信任 Loon CA（插件合并 `github.com`、`raw.githubusercontent.com`、`gist.githubusercontent.com`、`codeload.github.com`，大文件下载阶段在镜像域直连传输，不经过 MitM）。需要 Loon **3.5.1 (983)** 及以上版本。
+- **按下载类型测速**。Raw、Release 和源码包分别检测小样本，按有效响应耗时选镜像。结果缓存 5 分钟，失败缓存 45 秒。同类并发请求复用正在进行的探测。测速窗口默认 2.5 秒，插件没有定时或切网任务。
+- **直连候选**。内置 8 个 HTTPS 镜像，候选域名和探测跳转地址均限制在插件已标为 `DIRECT` 的 5 个域名范围内。全挂时沿用原 GitHub 策略。小样本测速反映当时的可用性和响应时间，单个下载的跳转和带宽由镜像决定。
+- **公开文件范围**。处理 `GET`/`HEAD` 下载路径。鉴权头、Cookie、带签名或其他非普通查询参数的 URL、本仓库配置和脚本下载均按原策略。添加 `direct_github=1` 可跳过加速。
+- **使用条件**。Loon **3.5.1 (983)** 或以上版本，启用 MitM 并信任 Loon CA。镜像会收到公开下载地址。下载可执行文件时应校验上游签名或散列。
+
+### 本地回环
+
+[`Local-Loopback.lpx`](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx) 只接管 `10.7.0.1/32`，通过 Loon 的 `reflect` 把报文回注本机。需要 iOS 或 iPadOS 上的 Loon **Build 1007+**。插件启用时关闭 IPv6 VIF，公开模板里默认关闭插件。
+
+启用插件并连接 Loon。然后在 SideStore 的 **Settings → Connection Config** 关闭 **Use Local VPN**，手动填写 **Device IP = 10.7.0.1** 并保存。先看连接状态是否显示可达，再刷新一个已安装的 App。LiveContainer 内使用 SideStore 的版本也需要由该 SideStore 实例确认可达。配对文件、Apple 账号和系统版本要求仍由 SideStore 决定。
+
+[Loon IP Rewrite 文档](https://nsloon.app/docs/Plugin/#ip-rewrite) · [SideStore 错误和连接说明](https://docs.sidestore.io/docs/troubleshooting/error-codes)
 
 ### 支付宝 U 净（`Alipay-UJing.lpx`）
 
