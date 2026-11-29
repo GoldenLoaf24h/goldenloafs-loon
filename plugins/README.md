@@ -38,16 +38,24 @@
 
 #### 工作方式与边界
 
-- **按下载类型测速**。Raw、Release 和源码包分别检测小样本，按有效响应耗时选镜像。结果缓存 5 分钟，失败缓存 45 秒。同类并发请求复用正在进行的探测。测速窗口默认 2.5 秒，插件没有定时或切网任务。
+- **每次下载先测速**。Raw、Release 和源码包分别检测小样本，按有效响应耗时选镜像。同类并发请求共用当前这一轮，下一次独立下载重新测速。测速窗口默认 2.5 秒，插件没有定时或切网任务。
 - **直连候选**。内置 8 个 HTTPS 镜像，候选域名和探测跳转地址均限制在插件已标为 `DIRECT` 的 5 个域名范围内。全挂时沿用原 GitHub 策略。小样本测速反映当时的可用性和响应时间，单个下载的跳转和带宽由镜像决定。
 - **公开文件范围**。处理 `GET`/`HEAD` 下载路径。鉴权头、Cookie、带签名或其他非普通查询参数的 URL、本仓库配置和脚本下载均按原策略。添加 `direct_github=1` 可跳过加速。
 - **使用条件**。Loon **3.5.1 (983)** 或以上版本，启用 MitM 并信任 Loon CA。镜像会收到公开下载地址。下载可执行文件时应校验上游签名或散列。
 
 ### 本地回环
 
-[`Local-Loopback.lpx`](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx) 只接管 `10.7.0.1/32`，通过 Loon 的 `reflect` 把报文回注本机。需要 iOS 或 iPadOS 上的 Loon **Build 1007+**。插件启用时关闭 IPv6 VIF，公开模板里默认关闭插件。
+[`Local-Loopback.lpx`](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx) 默认接管 `10.7.0.1/32`，通过 Loon 的 `reflect` 把报文回注本机。需要 iOS 或 iPadOS 上的 Loon **Build 1007+**。插件启用时关闭 IPv6 VIF，公开模板里默认关闭插件。
 
 启用插件并连接 Loon。然后在 SideStore 的 **Settings → Connection Config** 关闭 **Use Local VPN**，手动填写 **Device IP = 10.7.0.1** 并保存。先看连接状态是否显示可达，再刷新一个已安装的 App。LiveContainer 内使用 SideStore 的版本也需要由该 SideStore 实例确认可达。配对文件、Apple 账号和系统版本要求仍由 SideStore 决定。
+
+自定义时，选一个未占用的私网 IPv4，把插件副本的 `include-tun = 地址/32` 和 `地址 = reflect` 改成同一个值。也可以在仓库根目录用 Python 直接生成副本：
+
+```sh
+python scripts/make-loopback.py 10.7.0.2
+```
+
+把生成的 `Local-Loopback-Custom.lpx` 发布到你可访问的 HTTPS 地址，用该地址替换 Loon 里的原回环插件，再同步修改 SideStore 的 **Device IP**。Loon 要求这两个字段使用写在插件里的字面地址，所以它们不能由插件参数面板实时修改。
 
 [Loon IP Rewrite 文档](https://nsloon.app/docs/Plugin/#ip-rewrite) · [SideStore 错误和连接说明](https://docs.sidestore.io/docs/troubleshooting/error-codes)
 

@@ -8,6 +8,14 @@
     {
       "name": "考考鸭.png",
       "url": "https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png"
+    },
+    {
+      "name": "本地回环.png",
+      "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/local-loopback.png"
+    },
+    {
+      "name": "DNS 防绕行.png",
+      "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/dns-guard.png"
     }
   ],
   "description": "GoldenLoaf 的 Loon 自定义策略组图标集"

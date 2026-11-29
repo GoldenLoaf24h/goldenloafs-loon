@@ -2,6 +2,7 @@
 #!desc = 拒绝常见应用内置的第三方 DoH/DoT 解析端点，避免绕过 Loon FakeIP 分流与去广告规则。默认放行 AliDNS、DNSPod（doh.pub）与 Apple 系统解析。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/dns-guard.png
 #!system = iOS,iPadOS
 #!date = 2026-11-28
 

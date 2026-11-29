@@ -1,7 +1,8 @@
-#!name = 本地回环（SideStore）
-#!desc = 将发往 10.7.0.1 的 IPv4 报文反射回本机，适用于支持手动 Device IP 的 SideStore 本地连接。需要 Loon Build 1007+。
+#!name = 本地回环
+#!desc = 将指定的 IPv4 报文反射回本机。默认地址为 10.7.0.1。自定义地址时，请同步修改 include-tun 和 IP Rewrite。需要 Loon Build 1007+。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins#本地回环
+#!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/local-loopback.png
 #!system = iOS,iPadOS
 #!loon_version = 3.5.3(1007)
 #!date = 2026-11-29
@@ -9,6 +10,7 @@
 #!type = normal
 
 [General]
+# 自定义时将下方两个地址改成同一个 IPv4，并在客户端填写相同的 Device IP。
 include-tun = 10.7.0.1/32
 ipv6-vif = off
 

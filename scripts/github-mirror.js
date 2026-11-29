@@ -1,7 +1,5 @@
 // On-demand GitHub download mirror selection for Loon.
-const CACHE_PREFIX = "goldenloaf.github_mirror.on_demand.";
-const SUCCESS_TTL = 5 * 60 * 1000;
-const FAILURE_TTL = 45 * 1000;
+const PROBE_KEY_PREFIX = "goldenloaf.github_mirror.probe.";
 const DIRECT_DOMAINS = [
   "gh-proxy.org", "gh-proxy.com", "ghfile.geekertao.top", "ghproxy.net", "ghfast.top",
 ];
@@ -102,17 +100,16 @@ function probe(mirror, kind, timeout) {
   });
 }
 
-function readCache(key, pool) {
+function readProbe(key) {
   try {
-    const state = JSON.parse($persistentStore.read(key) || "null");
-    return state && state.pool === pool && state.until > Date.now() ? state : null;
+    return JSON.parse($persistentStore.read(key) || "null");
   } catch (_) {
     return null;
   }
 }
 
-function writeCache(key, pool, mirror, ttl, pending = false) {
-  $persistentStore.write(JSON.stringify({ pool, mirror, pending, until: Date.now() + ttl }), key);
+function writeProbe(key, state) {
+  $persistentStore.write(JSON.stringify(state), key);
 }
 
 function finish(mirror, url) {
@@ -137,30 +134,32 @@ async function onRequest(request, args) {
   if (!kind || (args.scope === "仅 Raw 文件" && kind !== "raw")
       || (args.scope === "仅 Release 与源码包" && kind === "raw")) return finish("", url);
 
-  if (args.mode === "手动指定镜像") {
-    return finish(mirrorPrefix(args.manual_mirror), url);
-  }
-
   const extras = String(args.custom_mirrors || "").split(/[,\n]+/).map(mirrorPrefix).filter(Boolean);
   const candidates = [...new Set([...MIRRORS, ...extras])].slice(0, 10);
   const pool = candidates.join(",");
   const timeout = Math.min(4000, Math.max(1000, Number(args.timeout) || 2500));
-  const key = CACHE_PREFIX + kind;
-  let state = readCache(key, pool);
-  if (state) {
-    // A single download page can start several requests. Reuse the first request's probe.
-    while (state && state.pending) {
+  const key = PROBE_KEY_PREFIX + kind;
+  const previous = readProbe(key);
+  if (previous && previous.pool === pool && previous.pending && previous.until > Date.now()) {
+    // Share an active round only. A later independent request always starts a new round.
+    let current = previous;
+    while (current && current.id === previous.id && current.pending && previous.until > Date.now()) {
       await new Promise((resolve) => setTimeout(resolve, 150));
-      state = readCache(key, pool);
+      current = readProbe(key);
     }
-    return finish(state && mirrorPrefix(state.mirror), url);
+    const result = current && current.result;
+    return finish(result && result.id === previous.id ? mirrorPrefix(result.mirror) : "", url);
   }
 
-  writeCache(key, pool, "", timeout + 500, true);
+  const id = Date.now() + "-" + Math.random().toString(36).slice(2);
+  writeProbe(key, { id, pool, pending: true, until: Date.now() + timeout + 500, result: previous && previous.result });
   const results = await Promise.all(candidates.map((mirror) => probe(mirror, kind, timeout)));
   const best = results.filter(Boolean).sort((a, b) => a.ms - b.ms)[0];
   const mirror = best ? best.mirror : "";
-  writeCache(key, pool, mirror, mirror ? SUCCESS_TTL : FAILURE_TTL);
+  const current = readProbe(key);
+  if (current && current.id === id) {
+    writeProbe(key, { ...current, pending: false, result: { id, mirror } });
+  }
   if (best) console.log("[GitHub-Mirror] " + kind + " → " + directOrigin(mirror) + " (" + best.ms + " ms)");
   return finish(mirror, url);
 }

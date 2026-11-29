@@ -127,6 +127,9 @@ DOMAIN-SUFFIX,ghproxy.net,DIRECT
 DOMAIN-SUFFIX,ghfile.geekertao.top,DIRECT
 DOMAIN,dns.alidns.com,DIRECT
 DOMAIN,doh.pub,DIRECT
+# 闪动校园：配置、账户 API 与支付宝网关直连。
+DOMAIN,api.huachenjie.com,DIRECT
+DOMAIN,alipayapi.huachenjie.com,DIRECT
 DOMAIN,accounts.google.com,家宽组
 DOMAIN,anthropic.auth0.com,Claude
 DOMAIN,challenges.cloudflare.com,家宽组
@@ -277,4 +280,4 @@ http://script.hub/file/_start_/https://raw.githubusercontent.com/WeiGiegie/666/m
 skip-server-cert-verify = false
 # 私人 ca-p12 已删除；Loon 使用本机生成的 MitM CA。
 # 私人 ca-passphrase 已删除。
-hostname = -*.cmbchina.com,-*.boc.cn,-*.ccb.com,-*.icbc.com.cn,-*.abchina.com,-*.psbc.com,-*.bankofchina.com,-*.95559.com.cn,-*.12123.com,-api.huachenjie.com
+hostname = -*.cmbchina.com,-*.boc.cn,-*.ccb.com,-*.icbc.com.cn,-*.abchina.com,-*.psbc.com,-*.bankofchina.com,-*.95559.com.cn,-*.12123.com,-api.huachenjie.com,-alipayapi.huachenjie.com

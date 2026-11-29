@@ -1,5 +1,5 @@
 #!name = GitHub 镜像加速
-#!desc = 有公开 Raw、Release 或源码包下载时才直连测速，按类型缓存最快可用镜像 5 分钟。无后台定时或切网测速。
+#!desc = 每次独立的公开 Raw、Release 或源码包下载，先直连测速再选最快可用镜像。同类型并发下载共享正在进行的测速，无后台任务。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
 #!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/GitHub.png
@@ -11,9 +11,7 @@
 
 [Argument]
 enabled = switch,true,type=boolean,tag=启用自动加速,desc=开启后自动把匹配的 GitHub 文件下载重定向到最快直连镜像
-mode = select,"自动最快镜像","手动指定镜像",type=string,tag=选择模式,desc=默认按直连测速自动切换最快可用镜像；也可固定使用下方指定镜像
 scope = select,"全部下载（Raw + Release + 源码包）","仅 Release 与源码包","仅 Raw 文件",type=string,tag=加速范围,desc=仅拦截文件下载路径，不影响正常浏览 GitHub 网页与 API
-manual_mirror = select,"https://hk.gh-proxy.org","https://cdn.gh-proxy.org","https://edgeone.gh-proxy.org","https://gh-proxy.org","https://gh-proxy.com","https://ghfile.geekertao.top","https://ghproxy.net","https://ghfast.top",type=string,tag=手动指定镜像,desc=仅当选择模式设为「手动指定镜像」时生效
 custom_mirrors = input,"",type=string,tag=额外直连镜像,desc=可选；使用英文逗号分隔；仅接受已有 DIRECT 规则覆盖的 HTTPS 镜像域名
 timeout = input,2500,type=number,tag=测速窗口(ms),desc=单次择优窗口 1000 至 4000 毫秒；默认 2500
 
@@ -26,7 +24,7 @@ DOMAIN-SUFFIX,ghproxy.net,DIRECT
 DOMAIN-SUFFIX,ghfast.top,DIRECT
 
 [Script]
-request if (${request.method} == "GET" || ${request.method} == "HEAD") && ${request.header['Authorization']} == null && ${url} ~= /^https:\/\/(?:raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|github\.com\/[^\/]+\/[^\/]+\/(?:releases\/(?:latest\/)?download|archive|raw))\//i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js?v=2", {${mode}, ${manual_mirror}, ${scope}, ${custom_mirrors}, ${timeout}}) with enable=${enabled}, tag="GitHub 镜像加速", timeout=12
+request if (${request.method} == "GET" || ${request.method} == "HEAD") && ${request.header['Authorization']} == null && ${url} ~= /^https:\/\/(?:raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|github\.com\/[^\/]+\/[^\/]+\/(?:releases\/(?:latest\/)?download|archive|raw))\//i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js?v=3", {${scope}, ${custom_mirrors}, ${timeout}}) with enable=${enabled}, tag="GitHub 镜像加速", timeout=12
 
 [Mitm]
 hostname = github.com, raw.githubusercontent.com, gist.githubusercontent.com, codeload.github.com

@@ -31,6 +31,12 @@ img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/
 img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png
 ```
 
+## 网络插件
+
+![本地回环](local-loopback.png) ![DNS 防绕行](dns-guard.png)
+
+`local-loopback.png` 和 `dns-guard.png` 均为 144×144 RGBA PNG，已绑定到对应插件。
+
 如果要把整个目录作为 Loon 图标集合导入，请使用 JSON 索引：
 
 ```text
