@@ -1,0 +1,38 @@
+#!name = GitHub 镜像加速
+#!desc = 定时与切网后自动在直连下探测可用 GitHub 镜像，自动切换至最快节点并通过 302 重定向让 Raw、Release 和源码包直连下载，不消耗机场代理流量。带 Authorization 鉴权头的私有仓库请求自动放行。
+#!author = GoldenLoaf24h
+#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/GitHub.png
+#!system = iOS,iPadOS
+#!loon_version = 3.5.1(983)
+#!date = 2026-11-29
+#!tag = GitHub, 工具
+#!type = normal
+
+[Argument]
+enabled = switch,true,type=boolean,tag=启用自动加速,desc=开启后自动把匹配的 GitHub 文件下载重定向到最快直连镜像
+mode = select,"自动最快镜像","手动指定镜像",type=string,tag=选择模式,desc=默认按直连测速自动切换最快可用镜像；也可固定使用下方指定镜像
+scope = select,"全部下载（Raw + Release + 源码包）","仅 Release 与源码包","仅 Raw 文件",type=string,tag=加速范围,desc=仅拦截文件下载路径，不影响正常浏览 GitHub 网页与 API
+manual_mirror = select,"https://hk.gh-proxy.org","https://cdn.gh-proxy.org","https://edgeone.gh-proxy.org","https://gh-proxy.org","https://gh-proxy.com","https://ghfile.geekertao.top","https://ghproxy.net","https://ghfast.top",type=string,tag=手动指定镜像,desc=仅当选择模式设为「手动指定镜像」时生效
+custom_mirrors = input,"",type=string,tag=额外镜像列表,desc=可选，多个镜像前缀用英文逗号分隔（如 https://example.com）；自动测速会一并参与直连择优，自定义域名请自行确保直连规则
+auto_probe = switch,true,type=boolean,tag=定时与切网自动测速,desc=开启后按 Cron 周期及 Wi-Fi/蜂窝网络切换时自动直连测速并更新最快镜像
+cron = input,"*/30 * * * *",type=string,tag=定时测速周期,desc=Cron 表达式，默认每 30 分钟在直连下重新择优
+timeout = input,4000,type=number,tag=单节点超时(ms),desc=单次直连探测超时毫秒数（1500-15000），默认 4000
+notify = switch,false,type=boolean,tag=后台切换通知,desc=定时或切网自动切换镜像时发送系统通知；手动点击立即测速始终展示结果
+
+[Rule]
+# 内置镜像全部走直连，不消耗机场代理流量。
+DOMAIN-SUFFIX,gh-proxy.org,DIRECT
+DOMAIN-SUFFIX,gh-proxy.com,DIRECT
+DOMAIN-SUFFIX,ghfile.geekertao.top,DIRECT
+DOMAIN-SUFFIX,ghproxy.net,DIRECT
+DOMAIN-SUFFIX,ghfast.top,DIRECT
+
+[Script]
+request if (${request.method} == "GET" || ${request.method} == "HEAD") && ${request.header['Authorization']} == null && ${url} ~= /^https:\/\/(?:raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|github\.com\/[^\/]+\/[^\/]+\/(?:releases\/(?:latest\/)?download|archive|raw))\//i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js", {${mode}, ${manual_mirror}, ${scope}, ${custom_mirrors}, ${timeout}}) with enable=${enabled}, tag="GitHub 镜像加速", timeout=15
+cron ${cron} then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js", {${mode}, ${manual_mirror}, ${scope}, ${custom_mirrors}, ${timeout}, ${notify}, ${cron}}) with enable=${auto_probe}, tag="GitHub 镜像定时测速", img_url="clock.arrow.circlepath.system", timeout=60
+network-changed then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js", {${mode}, ${manual_mirror}, ${scope}, ${custom_mirrors}, ${timeout}, ${notify}}) with enable=${auto_probe}, tag="GitHub 镜像切网复测", img_url="wifi.system", timeout=60
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js", {${mode}, ${manual_mirror}, ${scope}, ${custom_mirrors}, ${timeout}}) with tag="GitHub 镜像立即测速", img_url="bolt.horizontal.circle.fill.system", timeout=60
+
+[Mitm]
+hostname = github.com, raw.githubusercontent.com, gist.githubusercontent.com, codeload.github.com

@@ -1,0 +1,16 @@
+#!name = 支付宝 U 净
+#!desc = 拦截支付宝 U 净小程序开屏与黑名单检查广告接口，独立声明 MitM 主机名，不依赖其他去广告插件。
+#!author = GoldenLoaf24h
+#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/AliPay.png
+#!system = iOS,iPadOS
+#!loon_version = 3.5.1(978)
+#!date = 2026-11-29
+#!tag = 去广告, 支付宝
+#!type = normal
+
+[Rewrite]
+request if ${url} ~= /^https:\/\/api-marketing\.zhinengxiyifang\.cn\/api\/v2\/user\/blacklist\/check/i then reject_dict(200)
+
+[Mitm]
+hostname = api-marketing.zhinengxiyifang.cn

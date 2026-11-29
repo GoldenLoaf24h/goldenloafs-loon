@@ -71,11 +71,11 @@ Sub-US = NameRegex, FilterKey = "(?i)美国|波特兰|达拉斯|俄勒冈|凤凰
 Sub-UK = NameRegex, FilterKey = "(?i)英国|伦敦|(\b(UK|GB|GBR|United Kingdom|Britain)\b)"
 Sub-RA = NameRegex, FilterKey = "(?i)^(?=.*(.*))(?!.*(德国|德國|法兰克福|法蘭克福|柏林|香港|澳门|台湾|日本|川日|东京|大阪|泉日|埼玉|韩国|韩|首尔|新加坡|狮|美国|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|英国|伦敦|群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|总计|到期|机场|下次|重置|重新|设置|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|好友|失联|回国|校园|游戏|免登|(\b(DE|DEU|Germany|Frankfurt|Berlin|HK|HKG|Hong|Hong Kong|MO|MAC|Macau|Macao|TW|TWN|Tai|Taiwan|JP|JPN|Japan|KR|KOR|Korea|SG|SGP|Singapore|US|USA|United States|America|UK|GB|GBR|United Kingdom|Britain|USE|USED|TOTAL|EXPIRE|EMAIL|GAME|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
 Sub-DE = NameRegex, FilterKey = "(?i)德国|德國|法兰克福|法蘭克福|柏林|\b(DE|DEU|Germany|Frankfurt|Berlin)\b"
-Sub-家宽 = NameRegex, FilterKey = "(?i)^(?!.*美国12家宽)(?=.*(?:🇺🇸|美国|美國|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|迈阿密|华盛顿|(?<![a-z0-9])(?:USA?|United[ _-]+States)(?![a-z])))(?=.*(?:家宽|家寬|家用宽带|家用寬頻|家庭宽带|家庭寬頻|住宅|(?<![a-z])(?:Residential|Home|FTTH)(?![a-z]))).*$"
+Sub-家宽 = NameRegex, FilterKey = "(?i)^(?=.*(?:🇺🇸|美国|美國|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|迈阿密|华盛顿|(?<![a-z0-9])(?:USA?|United[ _-]+States)(?![a-z])))(?=.*(?:家宽|家寬|家用宽带|家用寬頻|家庭宽带|家庭寬頻|住宅|(?<![a-z])(?:Residential|Home|FTTH)(?![a-z]))).*$"
 
 [Proxy Group]
 时延优选 = url-test,Sub-ALL,interval = 300,tolerance = 80,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Auto.png
-手动选择 = select,故障转移,时延优选,家宽组,香港节点,台湾节点,日本节点,韩国节点,新加坡节点,美国节点,英国节点,德国节点,澳门节点,其他地区,全部节点,img-url = https://loon.103516.xyz/Icon/Other-Icon/Select.png
+手动选择 = select,故障转移,时延优选,家宽组,香港节点,台湾节点,日本节点,韩国节点,新加坡节点,美国节点,英国节点,德国节点,澳门节点,其他地区,全部节点,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Proxy.png
 全部节点 = select,Sub-ALL,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Global.png
 故障转移 = fallback,Sub-ALL,interval = 180,max-timeout = 5000,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/ViuTV.png
 负载均衡 = load-balance,香港节点,澳门节点,台湾节点,日本节点,韩国节点,新加坡节点,美国节点,英国节点,interval = 300,max-timeout = 2000,algorithm = pcc,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Bypass.png
@@ -90,13 +90,13 @@ Google = select,防被墙,家宽组,新加坡节点,日本节点,手动选择,�
 GitHub = select,低-倍率,家宽组,手动选择,时延优选,img-url = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/GitHub.png
 TikTok = select,家宽组,日本节点,新加坡节点,手动选择,img-url = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/TikTok.png
 YouTube = select,低-倍率,时延优选,美国节点,新加坡节点,香港节点,日本节点,手动选择,DIRECT,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/YouTube.png
-海外流媒体 = select,手动选择,时延优选,低-倍率,家宽组,美国节点,日本节点,香港节点,台湾节点,新加坡节点
+海外流媒体 = select,手动选择,时延优选,低-倍率,家宽组,美国节点,日本节点,香港节点,台湾节点,新加坡节点,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Streaming.png
 X = select,防被墙,新加坡节点,香港节点,美国节点,日本节点,时延优选,手动选择,REJECT,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Twitter.png
 Telegram = select,低-倍率,时延优选,防被墙,新加坡节点,香港节点,美国节点,日本节点,手动选择,DIRECT,负载均衡,img-url = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Telegram.png
 Instagram = select,时延优选,香港节点,新加坡节点,日本节点,美国节点,手动选择,img-url = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Instagram.png
 Microsoft = select,时延优选,DIRECT,香港节点,美国节点,手动选择,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Microsoft.png
 Apple = select,DIRECT,时延优选,美国节点,手动选择,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Apple_1.png
-Steam = select,时延优选,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Steam.png
+Steam = select,时延优选,香港节点,日本节点,台湾节点,新加坡节点,美国节点,手动选择,DIRECT,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Steam.png
 Game = select,DIRECT,时延优选,香港节点,台湾节点,日本节点,手动选择,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Game.png
 Bybit = select,日本节点,台湾节点,新加坡节点,香港节点,美国节点,手动选择,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Cryptocurrency_3.png
 全球拦截 = select,REJECT,REJECT-DROP,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/AdWhite.png
@@ -108,7 +108,7 @@ Bybit = select,日本节点,台湾节点,新加坡节点,香港节点,美国节�
 日本节点 = url-test,Sub-JP,interval = 300,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Japan.png
 韩国节点 = url-test,Sub-KR,interval = 300,tolerance = 50,img-url = https://fastly.jsdelivr.net/gh/Hawaiine/Oasisic-Icons@main/icons/Country/Korea/Korea.png
 新加坡节点 = url-test,Sub-SG,interval = 300,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Singapore.png
-美国节点 = url-test,Sub-US,interval = 300,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Australia.png
+美国节点 = url-test,Sub-US,interval = 300,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/United_States.png
 英国节点 = url-test,Sub-UK,interval = 300,tolerance = 50,img-url = https://fastly.jsdelivr.net/gh/Hawaiine/Oasisic-Icons@main/icons/Country/UK/UK.png
 德国节点 = url-test,Sub-DE,interval = 300,tolerance = 80,img-url = https://fastly.jsdelivr.net/gh/Hawaiine/Oasisic-Icons@main/icons/Country/Germany/Germany.png
 其他地区 = url-test,Sub-RA,interval = 300,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Global.png
@@ -124,6 +124,7 @@ DOMAIN-SUFFIX,gh-proxy.com,DIRECT
 DOMAIN-SUFFIX,gh-proxy.org,DIRECT
 DOMAIN-SUFFIX,ghfast.top,DIRECT
 DOMAIN-SUFFIX,ghproxy.net,DIRECT
+DOMAIN-SUFFIX,ghfile.geekertao.top,DIRECT
 DOMAIN,dns.alidns.com,DIRECT
 DOMAIN,doh.pub,DIRECT
 DOMAIN,accounts.google.com,家宽组
@@ -177,13 +178,13 @@ https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dc
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list, policy=海外流媒体, tag=Media, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list, policy=故障转移, tag=Social, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/AppleOTA.lsr, policy=Apple, tag=AppleOTA, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/SharedInfrastructure.lsr, policy=故障转移, tag=SharedInfrastructure, enabled=true
+https://raw.githubusercontent.com/YohakuSama/loonkit/46ca9564c4ae6b9bb6ccc789ddad192a8ab1dcee/rules/releases/v7.0.16/SharedInfrastructure.lsr, policy=故障转移, tag=SharedInfrastructure, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Google.lsr, policy=Google, tag=Google, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Microsoft.lsr, policy=Microsoft, tag=Microsoft, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Apple.lsr, policy=Apple, tag=Apple, enabled=true
+https://raw.githubusercontent.com/YohakuSama/loonkit/46ca9564c4ae6b9bb6ccc789ddad192a8ab1dcee/rules/releases/v7.0.16/Apple.lsr, policy=Apple, tag=Apple, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/Bilibili.lsr, policy=DIRECT, tag=Bilibili, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/DomesticCore.lsr, policy=DIRECT, tag=DomesticCore, enabled=true
-https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.3/DomesticSupplement.lsr, policy=DIRECT, tag=DomesticSupplement, enabled=true
+https://raw.githubusercontent.com/YohakuSama/loonkit/8aa47091f5a88aa71ff3f5c9d92d8a85ebaaee73/rules/releases/v7.0.15/DomesticSupplement.lsr, policy=DIRECT, tag=DomesticSupplement, enabled=true
 https://raw.githubusercontent.com/YohakuSama/loonkit/673e2b470b45f291ebf15bbf9dca232d10709bad/rules/releases/v7.0.5/ChinaDirect.lsr, policy=DIRECT, tag=ChinaDirect-Scoped, enabled=true
 
 [Host]
@@ -192,7 +193,6 @@ dns.alidns.com = 223.5.5.5
 doh.pub = 1.12.12.12
 
 [Rewrite]
-request if ${url} ~= /^https:\/\/api-marketing\.zhinengxiyifang\.cn\/api\/v2\/user\/blacklist\/check/i then reject_dict(200)
 
 [Script]
 
@@ -202,13 +202,14 @@ request if ${url} ~= /^https:\/\/api-marketing\.zhinengxiyifang\.cn\/api\/v2\/us
 
 [Plugin]
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/DNS-Guard.lpx, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GitHub-Mirror.lpx, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Alipay-UJing.lpx, enabled=true
 https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/GoogleOne.lpx, img-url=https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/Google.png, enabled=false
 https://kelee.one/Tool/Loon/Lpx/Remove_ads_by_keli.lpx, enabled=true
 https://github.com/NSRingo/WeatherKit/releases/download/v4.0.0-beta4/iRingo.WeatherKit.lpx, enabled=true
 https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-cookie/paperclip-cookie.lpx, enabled=false
-https://yfamilys.com/plugin/DisableUpdate.plugin, enabled=true
+https://yfamilys.com/plugin/DisableUpdate.plugin, enabled=false
 https://loon.103516.xyz/Plugin/SkipProxy.lpx, enabled=true
-https://kelee.one/Tool/Loon/Lpx/Google.lpx, enabled=true
 https://loon.103516.xyz/Plugin/Redirect.lpx, enabled=true
 https://loon.103516.xyz/Plugin/StartUpAds.lpx, enabled=true
 https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/paperclip-checkin/paperclip-checkin.lpx, enabled=true
@@ -257,7 +258,7 @@ https://kelee.one/Tool/Loon/Lpx/QQ_Redirect.lpx, enabled=true
 https://kelee.one/Tool/Loon/Lpx/BoxJs.lpx, policy=DIRECT, enabled=true
 https://kelee.one/Tool/Loon/Lpx/12306_remove_ads.lpx, enabled=true
 # 插件规则优先于远程规则；考考鸭与 WeatherKit 会提交 MITM 响应修改。
-http://script.hub/file/_start_/https://raw.githubusercontent.com/WeiGiegie/666/main/kaokaoya.js/_end_/kaokaoya.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=Kaokaoya, enabled=true
+http://script.hub/file/_start_/https://raw.githubusercontent.com/WeiGiegie/666/main/kaokaoya.js/_end_/kaokaoya.plugin?type=qx-rewrite&target=loon-plugin&del=true&jqEnabled=true, tag=Kaokaoya, img-url=https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/kaokaoya.png, enabled=true
 https://kelee.one/Tool/Loon/Lpx/Sub-Store.lpx, policy=时延优选, tag=Sub-Store, enabled=true
 https://loon.103516.xyz/Plugin/Script-Hub.lpx, policy=时延优选, tag=Script-Hub, enabled=true
 

@@ -5,7 +5,8 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 ## 文件
 
 - [`MyLoon.lcf`](MyLoon.lcf)：公开、脱敏版 Loon 主配置。
-- [`plugins/`](plugins/)：Loon 插件集合（含 `DNS-Guard.lpx`、`GoogleOne.lpx`）。
+- [`plugins/`](plugins/)：Loon 插件集合（含 `DNS-Guard.lpx`、`GitHub-Mirror.lpx`、`Alipay-UJing.lpx`、`GoogleOne.lpx`）。
+- [`scripts/`](scripts/)：自研插件配套脚本（含 `github-mirror.js`）。
 - [`rules/`](rules/)：Loon 独立分流规则订阅（含 `SiriAI.list`、服务补充规则等）。
 - [`icons/`](icons/)：Loon 策略组自定义图标。
 
