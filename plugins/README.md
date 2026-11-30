@@ -61,7 +61,7 @@ python scripts/make-loopback.py 10.7.0.2
 
 ### 支付宝 U 净（`Alipay-UJing.lpx`）
 
-独立封装支付宝 U 净小程序开屏/黑名单检查广告拦截（`api-marketing.zhinengxiyifang.cn`），自带 `[Mitm]` 主机名声明，不依赖其他去广告插件的顺带解密。
+支付宝 U 净的广告配置由 `api-marketing.zhinengxiyifang.cn` 提供。插件等待服务器正常返回后，只将 `data.showAlipayAds` 从 `true` 改为 `false`。业务错误、其余字段和扫码请求照常处理。请更新插件以替换旧版的空响应拦截。
 
 - **Raw 地址**：
   ```text
