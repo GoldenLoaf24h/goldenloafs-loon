@@ -1,0 +1,50 @@
+#!name = 银行直连兼容
+#!desc = 为建行及指定国内银行域名返回真实 IP、直连并保留原始 TLS。可与 Loon 仅 TUN 模式配合排查连接问题。
+#!author = GoldenLoaf24h
+#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/bank-direct.png
+#!system = iOS,iPadOS
+#!date = 2026-12-02
+#!tag = 网络工具
+
+[General]
+skip-proxy = ccb-life.com.cn,*.ccb-life.com.cn,ccb.cn,*.ccb.cn,ccb.com,*.ccb.com,ccb.com.cn,*.ccb.com.cn,ccbcos.com,*.ccbcos.com,ccbfund.cn,*.ccbfund.cn,ccbfund.com,*.ccbfund.com,ccbfund.com.cn,*.ccbfund.com.cn,ccbfutures.cn,*.ccbfutures.cn,ccbfutures.com,*.ccbfutures.com,ccbhome.cn,*.ccbhome.cn,ccbhome.net,*.ccbhome.net,ccbintl.com.hk,*.ccbintl.com.hk,ccbleasing.com,*.ccbleasing.com,ccblife-test.com.cn,*.ccblife-test.com.cn,ccbseoul.com,*.ccbseoul.com,ccbtrust.com.cn,*.ccbtrust.com.cn,ccbxt.com,*.ccbxt.com,icbc.com.cn,*.icbc.com.cn,abchina.com,*.abchina.com,abchina.com.cn,*.abchina.com.cn,boc.cn,*.boc.cn,bankofchina.com,*.bankofchina.com,bankcomm.com,*.bankcomm.com,95559.com.cn,*.95559.com.cn,cmbchina.com,*.cmbchina.com,psbc.com,*.psbc.com,95516.com,*.95516.com,12123.com,*.12123.com
+real-ip = ccb-life.com.cn,*.ccb-life.com.cn,ccb.cn,*.ccb.cn,ccb.com,*.ccb.com,ccb.com.cn,*.ccb.com.cn,ccbcos.com,*.ccbcos.com,ccbfund.cn,*.ccbfund.cn,ccbfund.com,*.ccbfund.com,ccbfund.com.cn,*.ccbfund.com.cn,ccbfutures.cn,*.ccbfutures.cn,ccbfutures.com,*.ccbfutures.com,ccbhome.cn,*.ccbhome.cn,ccbhome.net,*.ccbhome.net,ccbintl.com.hk,*.ccbintl.com.hk,ccbleasing.com,*.ccbleasing.com,ccblife-test.com.cn,*.ccblife-test.com.cn,ccbseoul.com,*.ccbseoul.com,ccbtrust.com.cn,*.ccbtrust.com.cn,ccbxt.com,*.ccbxt.com,icbc.com.cn,*.icbc.com.cn,abchina.com,*.abchina.com,abchina.com.cn,*.abchina.com.cn,boc.cn,*.boc.cn,bankofchina.com,*.bankofchina.com,bankcomm.com,*.bankcomm.com,95559.com.cn,*.95559.com.cn,cmbchina.com,*.cmbchina.com,psbc.com,*.psbc.com,95516.com,*.95516.com,12123.com,*.12123.com
+
+[Rule]
+# 建行域名参考 blackmatrix7 的 CCB 集合。
+# https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/CCB/CCB.list
+DOMAIN-SUFFIX,ccb-life.com.cn,DIRECT
+DOMAIN-SUFFIX,ccb.cn,DIRECT
+DOMAIN-SUFFIX,ccb.com,DIRECT
+DOMAIN-SUFFIX,ccb.com.cn,DIRECT
+DOMAIN-SUFFIX,ccbcos.com,DIRECT
+DOMAIN-SUFFIX,ccbfund.cn,DIRECT
+DOMAIN-SUFFIX,ccbfund.com,DIRECT
+DOMAIN-SUFFIX,ccbfund.com.cn,DIRECT
+DOMAIN-SUFFIX,ccbfutures.cn,DIRECT
+DOMAIN-SUFFIX,ccbfutures.com,DIRECT
+DOMAIN-SUFFIX,ccbhome.cn,DIRECT
+DOMAIN-SUFFIX,ccbhome.net,DIRECT
+DOMAIN-SUFFIX,ccbintl.com.hk,DIRECT
+DOMAIN-SUFFIX,ccbleasing.com,DIRECT
+DOMAIN-SUFFIX,ccblife-test.com.cn,DIRECT
+DOMAIN-SUFFIX,ccbseoul.com,DIRECT
+DOMAIN-SUFFIX,ccbtrust.com.cn,DIRECT
+DOMAIN-SUFFIX,ccbxt.com,DIRECT
+
+# 常用国内银行、云闪付及交管服务。
+DOMAIN-SUFFIX,icbc.com.cn,DIRECT
+DOMAIN-SUFFIX,abchina.com,DIRECT
+DOMAIN-SUFFIX,abchina.com.cn,DIRECT
+DOMAIN-SUFFIX,boc.cn,DIRECT
+DOMAIN-SUFFIX,bankofchina.com,DIRECT
+DOMAIN-SUFFIX,bankcomm.com,DIRECT
+DOMAIN-SUFFIX,95559.com.cn,DIRECT
+DOMAIN-SUFFIX,cmbchina.com,DIRECT
+DOMAIN-SUFFIX,psbc.com,DIRECT
+DOMAIN-SUFFIX,95516.com,DIRECT
+DOMAIN-SUFFIX,12123.com,DIRECT
+
+[Mitm]
+hostname = -ccb-life.com.cn,-*.ccb-life.com.cn,-ccb.cn,-*.ccb.cn,-ccb.com,-*.ccb.com,-ccb.com.cn,-*.ccb.com.cn,-ccbcos.com,-*.ccbcos.com,-ccbfund.cn,-*.ccbfund.cn,-ccbfund.com,-*.ccbfund.com,-ccbfund.com.cn,-*.ccbfund.com.cn,-ccbfutures.cn,-*.ccbfutures.cn,-ccbfutures.com,-*.ccbfutures.com,-ccbhome.cn,-*.ccbhome.cn,-ccbhome.net,-*.ccbhome.net,-ccbintl.com.hk,-*.ccbintl.com.hk,-ccbleasing.com,-*.ccbleasing.com,-ccblife-test.com.cn,-*.ccblife-test.com.cn,-ccbseoul.com,-*.ccbseoul.com,-ccbtrust.com.cn,-*.ccbtrust.com.cn,-ccbxt.com,-*.ccbxt.com,-icbc.com.cn,-*.icbc.com.cn,-abchina.com,-*.abchina.com,-abchina.com.cn,-*.abchina.com.cn,-boc.cn,-*.boc.cn,-bankofchina.com,-*.bankofchina.com,-bankcomm.com,-*.bankcomm.com,-95559.com.cn,-*.95559.com.cn,-cmbchina.com,-*.cmbchina.com,-psbc.com,-*.psbc.com,-95516.com,-*.95516.com,-12123.com,-*.12123.com

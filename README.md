@@ -5,7 +5,7 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 ## 文件
 
 - [`MyLoon.lcf`](MyLoon.lcf)：公开、脱敏版 Loon 主配置。
-- [`plugins/`](plugins/)：Loon 插件集合（含 DNS 防绕行、GitHub 镜像加速、SideStore 本地回环、支付宝 U 净）。
+- [`plugins/`](plugins/)：DNS 防绕行、银行直连兼容、GitHub 镜像加速、本地回环和支付宝 U 净。
 - [`scripts/`](scripts/)：自研插件配套脚本（含 `github-mirror.js`）。
 - [`rules/`](rules/)：Loon 独立分流规则订阅（含 `SiriAI.list`、服务补充规则等）。
 - [`icons/`](icons/)：Loon 策略组自定义图标。
@@ -13,7 +13,7 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 ## 使用
 
 1. 下载或复制 `MyLoon.lcf`（Raw 地址：`https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/MyLoon.lcf`）。
-2. 在 `[Remote Proxy]` 段填入自己的机场订阅。
+2. 在 `[Remote Proxy]` 段填写自己的两条订阅，分别命名为 `MESL` 和 `免费`。如需改名，同时更新 `[Remote Filter]` 中的订阅来源。
 3. 导入 Loon 后，建议在 App 中核对以下设置：
    - 运行模式：`RULE`
    - DoH 流量模式：`DIRECT`（主配置默认使用 `dns.alidns.com` 与 `doh.pub` 国内加密直连；海外与兜底域名走节点远端解析）
@@ -21,6 +21,10 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
    - DNS 查询回落：关闭（`OFF`）
 
 公开配置已删除真实机场订阅、机场专用解析域名和个人 MitM 证书。导入后仅保留规则、策略组和插件结构，因此需要自行添加订阅才能获得节点。
+
+Claude 默认走 `家宽组`，该组仅筛选 `MESL` 的美国家宽。Gemini、ChatGPT、Siri AI 等默认走日、韩、英的 `免费AI优选`，GitHub 走 `免费普通`，日常代理默认走 `免费优质`。免费的旧「家宽」标签只表示优质。测速反映连通性和延迟，服务登录与地区兼容性需在客户端验证。
+
+导入后请核对已有策略组选项。Loon 若沿用了旧选项，手动切换到本配置的首项即可。GitHub 镜像插件默认停用，需要时可单独启用。
 
 ## 图标集合
 

@@ -16,6 +16,10 @@
     {
       "name": "DNS 防绕行.png",
       "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/dns-guard.png"
+    },
+    {
+      "name": "银行直连兼容.png",
+      "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/bank-direct.png"
     }
   ],
   "description": "GoldenLoaf 的 Loon 自定义策略组图标集"

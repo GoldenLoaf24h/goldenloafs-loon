@@ -4,6 +4,14 @@
 
 ## 插件列表
 
+### 银行直连兼容（`Bank-Direct.lpx`）
+
+[Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Bank-Direct.lpx)
+
+为建行及指定国内金融服务配置域名直连、真实 IP 和 MITM 排除，保留原始 TLS。建行覆盖参考 [CCB 域名集合](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/CCB/CCB.list)。插件没有脚本、请求重写或风控接口拦截。
+
+若建行提示正在使用 VPN，可在同一个网络上关掉抓包，先用当前接管模式对照，再用 Loon 的「仅 TUN」测试。可在设置中切换，或使用 `loon://proxymode=tun`，用 `loon://proxymode=mix` 切回。两种模式下均应继续使用分流模式。若仍提示，退出 Loon 后重试或联系建行，避免收集账户内容。仅凭弹窗无法判定 DNS 是否泄露，插件也无法保证消除弹窗。[Loon 切换说明](https://nsloon.app/docs/Scheme/)
+
 ### DNS 防绕行（`DNS-Guard.lpx`）
 
 定位是阻止 App 内置的第三方 DoH/DoT 解析端点绕过 Loon 的 FakeIP、域名分流与去广告规则，而不是替代主配置去拦截运营商明文 DNS。当前共 35 条精确规则，覆盖 Cloudflare、Google、NextDNS、Quad9、AdGuard、Control D、OpenDNS、Mullvad、360、DNS.SB 的常见 DoH/DoT 专用域名，以及 Quad9 和 Control D 的专用 IPv4 解析地址。

@@ -33,9 +33,9 @@ img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/
 
 ## 网络插件
 
-![本地回环](local-loopback.png) ![DNS 防绕行](dns-guard.png)
+![本地回环](local-loopback.png) ![DNS 防绕行](dns-guard.png) ![银行直连兼容](bank-direct.png)
 
-`local-loopback.png` 和 `dns-guard.png` 均为 144×144 RGBA PNG，已绑定到对应插件。
+`local-loopback.png`、`dns-guard.png` 和 `bank-direct.png` 均为 144×144 RGBA PNG，已绑定到对应插件。
 
 如果要把整个目录作为 Loon 图标集合导入，请使用 JSON 索引：
 
