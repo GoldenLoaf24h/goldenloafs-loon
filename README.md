@@ -16,15 +16,17 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 2. 在 `[Remote Proxy]` 段填写自己的两条订阅，分别命名为 `MESL` 和 `免费`。如需改名，同时更新 `[Remote Filter]` 中的订阅来源。
 3. 导入 Loon 后，建议在 App 中核对以下设置：
    - 运行模式：`RULE`
+   - 代理模式：`TUN Only`（仅 TUN，减少银行 App 代理检测并使 `domain-reject-mode = DNS` 完整生效）
    - DoH 流量模式：`DIRECT`（主配置默认使用 `dns.alidns.com` 与 `doh.pub` 国内加密直连；海外与兜底域名走节点远端解析）
    - 包含系统 DNS 地址：关闭（`OFF`）
    - DNS 查询回落：关闭（`OFF`）
+   - 持久化 DNS 缓存：关闭（`OFF`）
 
 公开配置已删除真实机场订阅、机场专用解析域名和个人 MitM 证书。导入后仅保留规则、策略组和插件结构，因此需要自行添加订阅才能获得节点。
 
-Claude 默认走 `家宽组`，该组仅筛选 `MESL` 的美国家宽。Gemini、ChatGPT、Siri AI 等默认走日、韩、英的 `免费AI优选`，GitHub 走 `免费普通`，日常代理默认走 `免费优质`。免费的旧「家宽」标签只表示优质。测速反映连通性和延迟，服务登录与地区兼容性需在客户端验证。
+节点分配以“MESL 只用在真正需要的地方、日常和大流量交给免费订阅”为原则：`全部节点`、`故障转移` 及各国家/地区组混合收纳 `MESL` 与 `免费` 订阅的节点；`时延优选` 仅对 `免费` 订阅全部可用节点自动测速（零消耗 `MESL` 额度），供 GitHub、Google、YouTube、Telegram、X、Instagram、海外流媒体、Steam、Microsoft、Social、SharedInfrastructure 与兜底分流默认使用；`免费优选` 将 `免费` 订阅中标注优质/优选/家宽（旧标注）的节点单独抽出为 `select` 策略组供手动切换；`家宽组` 仅筛选 `MESL` 美国家宽节点（`select`），供 `Claude` 与包含 Google AI Studio 的 `Gemini` 默认使用；`AI`、`ChatGPT`、`Siri AI`、`TikTok` 默认走排除香港的 `防被墙`（美/日/新混合测速）。测速反映连通性和延迟，服务登录与地区兼容性需在客户端验证。
 
-导入后请核对已有策略组选项。Loon 若沿用了旧选项，手动切换到本配置的首项即可。GitHub 镜像插件默认停用，需要时可单独启用。
+导入后请核对已有策略组选项。Loon 若沿用了旧选项，手动切换到本配置的首项即可。`Local-Loopback.lpx` 默认停用（已置顶），仅刷新 SideStore 时临时开启，避免长期关闭 IPv6 TUN 引起 5G 双栈 IPv6 DNS 泄露；GitHub 镜像插件默认停用，需要时可单独启用。
 
 ## 图标集合
 

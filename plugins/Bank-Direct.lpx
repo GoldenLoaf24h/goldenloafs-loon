@@ -1,5 +1,5 @@
 #!name = 银行直连兼容
-#!desc = 为建行及指定国内银行域名返回真实 IP、直连并保留原始 TLS。可与 Loon 仅 TUN 模式配合排查连接问题。
+#!desc = 为建行及指定国内银行域名配置绕过 TUN/代理、返回真实 IP、直连并保留原始 TLS。注：iOS 银行 App 若检测活跃 utun 接口，仍需配合仅 TUN 模式或快捷指令临时开关 Loon。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
 #!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/bank-direct.png
@@ -9,6 +9,7 @@
 
 [General]
 skip-proxy = ccb-life.com.cn,*.ccb-life.com.cn,ccb.cn,*.ccb.cn,ccb.com,*.ccb.com,ccb.com.cn,*.ccb.com.cn,ccbcos.com,*.ccbcos.com,ccbfund.cn,*.ccbfund.cn,ccbfund.com,*.ccbfund.com,ccbfund.com.cn,*.ccbfund.com.cn,ccbfutures.cn,*.ccbfutures.cn,ccbfutures.com,*.ccbfutures.com,ccbhome.cn,*.ccbhome.cn,ccbhome.net,*.ccbhome.net,ccbintl.com.hk,*.ccbintl.com.hk,ccbleasing.com,*.ccbleasing.com,ccblife-test.com.cn,*.ccblife-test.com.cn,ccbseoul.com,*.ccbseoul.com,ccbtrust.com.cn,*.ccbtrust.com.cn,ccbxt.com,*.ccbxt.com,icbc.com.cn,*.icbc.com.cn,abchina.com,*.abchina.com,abchina.com.cn,*.abchina.com.cn,boc.cn,*.boc.cn,bankofchina.com,*.bankofchina.com,bankcomm.com,*.bankcomm.com,95559.com.cn,*.95559.com.cn,cmbchina.com,*.cmbchina.com,psbc.com,*.psbc.com,95516.com,*.95516.com,12123.com,*.12123.com
+bypass-tun = ccb-life.com.cn,*.ccb-life.com.cn,ccb.cn,*.ccb.cn,ccb.com,*.ccb.com,ccb.com.cn,*.ccb.com.cn,ccbcos.com,*.ccbcos.com,ccbfund.cn,*.ccbfund.cn,ccbfund.com,*.ccbfund.com,ccbfund.com.cn,*.ccbfund.com.cn,ccbfutures.cn,*.ccbfutures.cn,ccbfutures.com,*.ccbfutures.com,ccbhome.cn,*.ccbhome.cn,ccbhome.net,*.ccbhome.net,ccbintl.com.hk,*.ccbintl.com.hk,ccbleasing.com,*.ccbleasing.com,ccblife-test.com.cn,*.ccblife-test.com.cn,ccbseoul.com,*.ccbseoul.com,ccbtrust.com.cn,*.ccbtrust.com.cn,ccbxt.com,*.ccbxt.com,icbc.com.cn,*.icbc.com.cn,abchina.com,*.abchina.com,abchina.com.cn,*.abchina.com.cn,boc.cn,*.boc.cn,bankofchina.com,*.bankofchina.com,bankcomm.com,*.bankcomm.com,95559.com.cn,*.95559.com.cn,cmbchina.com,*.cmbchina.com,psbc.com,*.psbc.com,95516.com,*.95516.com,12123.com,*.12123.com
 real-ip = ccb-life.com.cn,*.ccb-life.com.cn,ccb.cn,*.ccb.cn,ccb.com,*.ccb.com,ccb.com.cn,*.ccb.com.cn,ccbcos.com,*.ccbcos.com,ccbfund.cn,*.ccbfund.cn,ccbfund.com,*.ccbfund.com,ccbfund.com.cn,*.ccbfund.com.cn,ccbfutures.cn,*.ccbfutures.cn,ccbfutures.com,*.ccbfutures.com,ccbhome.cn,*.ccbhome.cn,ccbhome.net,*.ccbhome.net,ccbintl.com.hk,*.ccbintl.com.hk,ccbleasing.com,*.ccbleasing.com,ccblife-test.com.cn,*.ccblife-test.com.cn,ccbseoul.com,*.ccbseoul.com,ccbtrust.com.cn,*.ccbtrust.com.cn,ccbxt.com,*.ccbxt.com,icbc.com.cn,*.icbc.com.cn,abchina.com,*.abchina.com,abchina.com.cn,*.abchina.com.cn,boc.cn,*.boc.cn,bankofchina.com,*.bankofchina.com,bankcomm.com,*.bankcomm.com,95559.com.cn,*.95559.com.cn,cmbchina.com,*.cmbchina.com,psbc.com,*.psbc.com,95516.com,*.95516.com,12123.com,*.12123.com
 
 [Rule]

@@ -8,9 +8,9 @@
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Bank-Direct.lpx)
 
-为建行及指定国内金融服务配置域名直连、真实 IP 和 MITM 排除，保留原始 TLS。建行覆盖参考 [CCB 域名集合](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/CCB/CCB.list)。插件没有脚本、请求重写或风控接口拦截。
+为建行及指定国内金融服务配置 `bypass-tun`、`skip-proxy`、`real-ip`、域名直连和 MITM 排除，保留原始 TLS。建行覆盖参考 [CCB 域名集合](https://github.com/blackmatrix7/ios_rule_script/blob/master/rule/Loon/CCB/CCB.list)。插件没有脚本、请求重写或风控接口拦截。
 
-若建行提示正在使用 VPN，可在同一个网络上关掉抓包，先用当前接管模式对照，再用 Loon 的「仅 TUN」测试。可在设置中切换，或使用 `loon://proxymode=tun`，用 `loon://proxymode=mix` 切回。两种模式下均应继续使用分流模式。若仍提示，退出 Loon 后重试或联系建行，避免收集账户内容。仅凭弹窗无法判定 DNS 是否泄露，插件也无法保证消除弹窗。[Loon 切换说明](https://nsloon.app/docs/Scheme/)
+若建行仍提示正在使用 VPN，原因通常是 iOS 银行风控 SDK 直接检测系统默认路由 `utun` 隧道或 HTTP 代理（不同于仅路由单个 `/32` 地址的 LocalDevVPN），与 DNS 是否泄露无关，任何规则或插件都无法隐藏活跃的默认路由 `utun`。实测建议按顺序排查：先将 Loon 切至「仅 TUN」（`loon://proxymode=tun`，用 `loon://proxymode=mix` 切回）消除 HTTP 代理特征；若仍触发，用 iOS 快捷指令制作建行启动器（执行 `loon://off` → 等待 1 秒 → 打开建行）并配合「关闭建行时执行 `loon://on`」自动化，或在建行 App 内切换英文界面。[Loon 切换说明](https://nsloon.app/docs/Scheme/)
 
 ### DNS 防绕行（`DNS-Guard.lpx`）
 
@@ -53,7 +53,7 @@
 
 ### 本地回环
 
-[`Local-Loopback.lpx`](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx) 默认接管 `10.7.0.1/32`，通过 Loon 的 `reflect` 把报文回注本机。需要 iOS 或 iPadOS 上的 Loon **Build 1007+**。插件启用时关闭 IPv6 VIF，公开模板里默认关闭插件。
+[`Local-Loopback.lpx`](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Local-Loopback.lpx) 默认接管 `10.7.0.1/32`，通过 Loon 的 `reflect` 把报文回注本机。需要 iOS 或 iPadOS 上的 Loon **Build 1007+**。因 SideStore 会忽略带 IPv6 地址的 VPN 接口，本插件启用时会强制设置 `ipv6-vif = off`；为避免 5G 双栈网络下 IPv6 DNS 绕过 Loon 隧道泄露到运营商，日常请保持关闭（建议置顶），仅刷新 SideStore 时临时开启，刷新完成后关回。
 
 启用插件并连接 Loon。然后在 SideStore 的 **Settings → Connection Config** 关闭 **Use Local VPN**，手动填写 **Device IP = 10.7.0.1** 并保存。先看连接状态是否显示可达，再刷新一个已安装的 App。LiveContainer 内使用 SideStore 的版本也需要由该 SideStore 实例确认可达。配对文件、Apple 账号和系统版本要求仍由 SideStore 决定。
 

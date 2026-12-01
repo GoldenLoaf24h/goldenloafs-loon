@@ -1,11 +1,11 @@
 #!name = 本地回环
-#!desc = 将指定的 IPv4 报文反射回本机。默认地址为 10.7.0.1。自定义地址时，请同步修改 include-tun 和 IP Rewrite。需要 Loon Build 1007+。
+#!desc = 将指定的 IPv4 报文反射回本机（默认 10.7.0.1），供 SideStore 刷新使用。因 SideStore 要求无 IPv6 VPN 接口，启用时会强制 ipv6-vif = off；日常请保持关闭以避免 5G 双栈下 IPv6 DNS 泄露，仅刷新时临时开启。需要 Loon Build 1007+。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins#本地回环
 #!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/local-loopback.png
 #!system = iOS,iPadOS
 #!loon_version = 3.5.3(1007)
-#!date = 2026-11-29
+#!date = 2026-12-02
 #!tag = 网络工具
 #!type = normal
 

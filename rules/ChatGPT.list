@@ -1,5 +1,5 @@
 # NAME: ChatGPT
-# TOTAL: 47
+# TOTAL: 45
 # Standalone Loon rules for ChatGPT, OpenAI services and their dependencies.
 # Bind this subscription to the ChatGPT policy.
 # Reference: https://github.com/VPSDance/ai-proxy-rules/tree/a4b6c678e48da9ba10183ebd02129b0a5bee8ca6/rules/loon/openai.list
@@ -25,7 +25,6 @@ DOMAIN,openaicomproductionae4b.blob.core.windows.net
 DOMAIN,production-openaicom-storage.azureedge.net
 DOMAIN,openaicom.imgix.net
 DOMAIN-SUFFIX,auth0.com
-DOMAIN,challenges.cloudflare.com
 DOMAIN-SUFFIX,openai-api.arkoselabs.com
 DOMAIN-SUFFIX,client-api.arkoselabs.com
 DOMAIN,cdn.workos.com
@@ -48,5 +47,4 @@ DOMAIN-SUFFIX,browser-intake-datadoghq.com
 DOMAIN,o207216.ingest.sentry.io
 DOMAIN,o33249.ingest.sentry.io
 DOMAIN,o33249.ingest.us.sentry.io
-DOMAIN,static.cloudflareinsights.com
 DOMAIN,openai.qualtrics.com
