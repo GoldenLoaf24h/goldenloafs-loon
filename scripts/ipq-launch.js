@@ -5,12 +5,12 @@
  * Safari 访问本地工作台地址时，由同一脚本响应页面。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.7
+ * @Version: 1.1.8
  */
 
 "use strict";
 
-const VERSION = "1.1.7";
+const VERSION = "1.1.8";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -976,6 +976,7 @@ function workbench() {
         if (!response) byId("node").textContent = "节点检测";
 
         const ring = byId("ring");
+        const progress = byId("ring-progress");
         const score = byId("quality");
         const spectrum = [
             [0, [44, 156, 105]],
@@ -1000,6 +1001,7 @@ function workbench() {
         const renderScore = (value) => {
             ring.style.setProperty("--sweep", value + "%");
             ring.style.setProperty("--score-color", spectrumColor(value));
+            progress.style.strokeDashoffset = String(100 - value);
             score.textContent = hasScore ? Math.floor(value + .00001) : "—";
         };
         renderScore(quality && !motion.matches ? 0 : quality);
@@ -1411,17 +1413,23 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 }
 .ring::before {
     content:""; position:absolute; inset:4px; border-radius:50%;
-    background:var(--score-color);
-    -webkit-mask:conic-gradient(#000 0 var(--sweep,0%),transparent var(--sweep,0%));
-    mask:conic-gradient(#000 0 var(--sweep,0%),transparent var(--sweep,0%));
-    filter:drop-shadow(0 2px 2px var(--ring-shadow));
+    box-shadow:inset 0 2px 3px var(--ring-shadow),inset 0 -1px 1px var(--ring-lip);
 }
 .ring::after {
     content:""; position:absolute; inset:19px; border-radius:50%;
     background:radial-gradient(ellipse at 35% 17%,var(--ring-top),var(--ring-bottom));
     box-shadow:0 1px 4px var(--ring-shadow),inset 0 1px 1px var(--ring-lip);
+    z-index:2;
 }
-.ring-readout { position:relative; z-index:2; text-align:center; line-height:1.08; }
+.ring-arc { position:absolute; inset:4px; z-index:1; width:calc(100% - 8px); height:calc(100% - 8px); overflow:visible; }
+.ring-arc circle { fill:none; stroke-width:15; }
+.ring-arc .ring-track { stroke:transparent; filter:drop-shadow(0 2px 2px var(--ring-shadow)); }
+.ring-arc .ring-progress {
+    stroke:var(--score-color); stroke-dasharray:100; stroke-dashoffset:100;
+    stroke-linecap:butt; transform:rotate(-90deg); transform-origin:50% 50%;
+    filter:drop-shadow(0 2px 2px var(--ring-shadow));
+}
+.ring-readout { position:relative; z-index:3; text-align:center; line-height:1.08; }
 .ring-value {
     display:block; font-size:38px; font-weight:820; letter-spacing:-.065em; color:var(--score-color); font-variant-numeric:tabular-nums;
     text-shadow:0 -1px var(--digit-light),0 1px var(--digit-shadow),0 3px 5px var(--digit-shadow);
@@ -1598,6 +1606,10 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
             </header>
             <div class="hero-main">
                 <div class="ring" id="ring" role="group" aria-label="出口质量待测量">
+                    <svg class="ring-arc" viewBox="0 0 116 116" aria-hidden="true">
+                        <circle class="ring-track" cx="58" cy="58" r="50" pathLength="100"></circle>
+                        <circle class="ring-progress" id="ring-progress" cx="58" cy="58" r="50" pathLength="100"></circle>
+                    </svg>
                     <div class="ring-readout" aria-hidden="true"><strong class="ring-value" id="quality">—</strong></div>
                 </div>
                 <div>
