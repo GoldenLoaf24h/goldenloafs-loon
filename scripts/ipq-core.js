@@ -13,12 +13,12 @@
  * - 会话快照缓存：网页会话 90s 共享；原生弹窗跨视图（概览 ↔ 详情）30s 复用同节点快照
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.2
+ * @Version: 1.1.3
  */
 
 "use strict";
 
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const QUICK_CACHE_KEY = "myloon.ipq.quick";
@@ -55,6 +55,7 @@ const DNSBL_ZONES = [
 const AI_RESTRICTED_COUNTRIES = new Set(["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU", "VE", "AF"]);
 
 const WEB_MODULES = {
+    ip: "出口 IP 定位",
     basic: "基础身份与定位共识",
     types: "IP 性质与家宽鉴别",
     scores: "多引擎风险评分",
@@ -174,6 +175,31 @@ async function handleWebModule() {
         });
     }
 
+    if (mod === "ip") {
+        const preview = await collectIpPreview(session.node);
+        return respondJson(200, {
+            ok: true,
+            module: "ip",
+            title: WEB_MODULES.ip,
+            version: VERSION,
+            node: session.node,
+            ip: maskIP ? maskIPAddress(preview.ip) : preview.ip,
+            durationMs: Date.now() - startedAt,
+            preview: {
+                ip: maskIP ? maskIPAddress(preview.ip) : preview.ip,
+                ipv6: preview.ipv6 ? (maskIP ? maskIPAddress(preview.ipv6) : preview.ipv6) : "",
+                countryCode: preview.countryCode,
+                countryFlag: flagEmoji(preview.countryCode),
+                location: preview.location,
+                latitude: preview.lat,
+                longitude: preview.lon,
+                asn: preview.asn,
+                org: preview.org,
+                source: preview.source,
+            },
+        });
+    }
+
     let report = null;
     let cacheHit = false;
     if (!forceFresh) {
@@ -241,6 +267,162 @@ async function handleWebModule() {
 // ============================================================================
 // Dual-Phase Zero-Queue Parallel Collector
 // ============================================================================
+
+async function collectIpPreview(node) {
+    const telemetry = [];
+    const ippurePromise = timedRequest("IPPure", "GET", {
+        url: "https://my.ippure.com/v1/info",
+        node,
+        timeout: 2800,
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return { ok: false, error: res.error };
+        const json = safeJson(res.body);
+        const ip = normalizeIP(json && json.ip);
+        return json && isIPv4(ip)
+            ? { ok: true, source: "IPPure", ip, data: json, ms: res.ms }
+            : { ok: false, error: "IPPure JSON 无效" };
+    });
+
+    const ipifyPromise = timedRequest("ipify-v4", "GET", {
+        url: "https://api4.ipify.org?format=json",
+        node,
+        timeout: 3200,
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return { ok: false, error: res.error };
+        const json = safeJson(res.body);
+        const ip = normalizeIP(json && json.ip);
+        return isIPv4(ip) ? { ok: true, source: "ipify", ip, ms: res.ms } : { ok: false, error: "ipify 无效" };
+    });
+
+    const identPromise = timedRequest("ident-v4", "GET", {
+        url: "https://v4.ident.me/",
+        node,
+        timeout: 3200,
+        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return { ok: false, error: res.error };
+        const ip = normalizeIP(res.body);
+        return isIPv4(ip) ? { ok: true, source: "ident.me", ip, ms: res.ms } : { ok: false, error: "ident.me 无效" };
+    });
+
+    const awsPromise = timedRequest("aws-checkip", "GET", {
+        url: "https://checkip.amazonaws.com/",
+        node,
+        timeout: 3200,
+        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return { ok: false, error: res.error };
+        const ip = normalizeIP(res.body);
+        return isIPv4(ip) ? { ok: true, source: "AWS checkip", ip, ms: res.ms } : { ok: false, error: "AWS checkip 无效" };
+    });
+
+    const cfTracePromise = timedRequest("cf-trace", "GET", {
+        url: "https://1.1.1.1/cdn-cgi/trace",
+        node,
+        timeout: 2200,
+        headers: { "User-Agent": USER_AGENT, "Cache-Control": "no-cache" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return { ok: false, error: res.error };
+        const fields = parseTrace(res.body);
+        const ip = normalizeIP(fields.ip);
+        return isIPv4(ip)
+            ? { ok: true, source: "Cloudflare Trace", ip, loc: cleanStr(fields.loc).toUpperCase(), ms: res.ms }
+            : { ok: false, error: "未返回 IPv4" };
+    });
+
+    const ipv6Promise = timedRequest("ipify-v6", "GET", {
+        url: "https://api6.ipify.org?format=json",
+        node,
+        timeout: 900,
+        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+    }, telemetry).then((res) => {
+        if (!res.ok) return "";
+        const json = safeJson(res.body);
+        const ip = normalizeIP(json && json.ip);
+        return isIPv6(ip) ? ip : "";
+    });
+
+    const firstHit = await firstValidIPv4([ippurePromise, ipifyPromise, identPromise, awsPromise, cfTracePromise]);
+    if (!firstHit || !isIPv4(firstHit.ip)) {
+        throw new Error("未检测到节点有效 IPv4 出口（请检查节点连通性）");
+    }
+
+    const ip = firstHit.ip;
+    let countryCode = cleanStr(firstHit.loc).toUpperCase();
+    let region = "";
+    let city = "";
+    let lat = null;
+    let lon = null;
+    let asn = "";
+    let org = "";
+
+    if (firstHit.data && typeof firstHit.data === "object") {
+        const d = firstHit.data;
+        countryCode = cleanStr(d.countryCode || countryCode).toUpperCase();
+        region = cleanStr(d.region);
+        city = cleanStr(d.city);
+        if (Number.isFinite(Number(d.latitude)) && Number.isFinite(Number(d.longitude))) {
+            lat = Number(d.latitude);
+            lon = Number(d.longitude);
+        }
+        if (d.asn) asn = /^AS/i.test(String(d.asn)) ? String(d.asn).toUpperCase() : `AS${d.asn}`;
+        org = cleanStr(d.asOrganization);
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !countryCode) {
+        const geo = await timedRequest("ip-api-preview", "GET", {
+            url: `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode,regionName,city,lat,lon,as,isp,org,query`,
+            node: "DIRECT",
+            timeout: 2200,
+            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        }, telemetry).then((r) => {
+            if (!r.ok) return null;
+            const j = safeJson(r.body);
+            return j && j.status === "success" && normalizeIP(j.query) === ip ? j : null;
+        });
+        if (geo) {
+            countryCode = cleanStr(geo.countryCode || countryCode).toUpperCase();
+            region = cleanStr(geo.regionName || region);
+            city = cleanStr(geo.city || city);
+            if (Number.isFinite(Number(geo.lat)) && Number.isFinite(Number(geo.lon))) {
+                lat = Number(geo.lat);
+                lon = Number(geo.lon);
+            }
+            const asMatch = cleanStr(geo.as).match(/^(AS\d+)\s*(.*)$/i);
+            if (!asn && asMatch) asn = asMatch[1].toUpperCase();
+            if (!org) org = cleanStr(geo.org || geo.isp || (asMatch ? asMatch[2] : ""));
+        } else {
+            const loonLocal = loonLocalLookup(ip);
+            if (!countryCode && loonLocal.countryCode) countryCode = loonLocal.countryCode;
+            if (!asn && loonLocal.asn) asn = loonLocal.asn;
+            if (!org && loonLocal.org) org = loonLocal.org;
+        }
+    }
+
+    const ipv6 = await Promise.race([
+        ipv6Promise,
+        new Promise((resolve) => setTimeout(() => resolve(""), 220)),
+    ]);
+
+    const parts = [countryCode ? `${flagEmoji(countryCode)} ${countryCode}` : ""];
+    if (region && region !== city) parts.push(region);
+    if (city) parts.push(city);
+    const location = parts.filter(Boolean).join(" · ") || "位置未知";
+
+    return {
+        ip,
+        ipv6,
+        countryCode,
+        location,
+        lat: Number.isFinite(lat) ? lat : null,
+        lon: Number.isFinite(lon) ? lon : null,
+        asn,
+        org,
+        source: firstHit.source || "IP 探测",
+    };
+}
 
 async function collectFullReport(node, opts) {
     const isQuick = !!(opts && opts.quick);
