@@ -5,12 +5,12 @@
  * Safari 访问本地工作台地址时，由同一脚本响应页面。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.2.1
+ * @Version: 1.2.0
  */
 
 "use strict";
 
-const VERSION = "1.2.1";
+const VERSION = "1.2.0";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -2210,14 +2210,6 @@ h1,h2,h3,p,figure,dl,dd,ul { margin:0; }
 
 .identity { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:12px; }
 .identity-left { min-width:0; flex:1 1 auto; }
-.identity-actions { flex:none; display:flex; flex-direction:column; align-items:flex-end; }
-.cache-link {
-    display:inline-flex; align-items:center; min-height:44px; gap:4px; color:var(--sub);
-    font-size:12px; font-weight:640; text-decoration:none;
-    transition:color var(--duration-fast),transform var(--duration-quick) var(--ease-smooth-out);
-}
-.cache-link:hover,.cache-link:focus-visible { color:var(--ink); }
-.cache-link:active { transform:scale(.96); }
 .identity h1 { font-size:clamp(18px,5.2vw,22px); line-height:1.22; letter-spacing:-.025em; font-weight:780; overflow-wrap:anywhere; }
 .identity-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
 .ip-pill {
@@ -2611,10 +2603,7 @@ h1,h2,h3,p,figure,dl,dd,ul { margin:0; }
                         </div>
                         <span class="network-name" id="network-name"></span>
                     </div>
-                    <div class="identity-actions">
-                        <span class="status" id="status" data-state="idle" role="status">待确认</span>
-                        <a class="cache-link" href="/ipquality/cache">缓存管理<span aria-hidden="true">›</span></a>
-                    </div>
+                    <span class="status" id="status" data-state="idle" role="status">待确认</span>
                 </header>
 
                 <div class="hero-main">
