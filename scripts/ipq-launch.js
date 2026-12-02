@@ -5,12 +5,12 @@
  * Safari 访问本地工作台地址时，由同一脚本响应页面。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.6
+ * @Version: 1.1.7
  */
 
 "use strict";
 
-const VERSION = "1.1.6";
+const VERSION = "1.1.7";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -977,7 +977,6 @@ function workbench() {
 
         const ring = byId("ring");
         const score = byId("quality");
-        const tip = byId("ring-tip");
         const spectrum = [
             [0, [44, 156, 105]],
             [20, [90, 203, 154]],
@@ -1000,10 +999,8 @@ function workbench() {
         ring.setAttribute("aria-label", hasScore ? `质量分数 ${quality}` : "质量分数待测量");
         const renderScore = (value) => {
             ring.style.setProperty("--sweep", value + "%");
-            ring.style.setProperty("--sweep-angle", (value * 3.6) + "deg");
             ring.style.setProperty("--score-color", spectrumColor(value));
             score.textContent = hasScore ? Math.floor(value + .00001) : "—";
-            tip.hidden = value < 1 || value >= 100;
         };
         renderScore(quality && !motion.matches ? 0 : quality);
         if (quality && !motion.matches) {
@@ -1414,14 +1411,7 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 }
 .ring::before {
     content:""; position:absolute; inset:4px; border-radius:50%;
-    background:conic-gradient(
-        rgb(44,156,105) 0%,
-        rgb(90,203,154) 20%,
-        rgb(201,208,92) 40%,
-        rgb(236,176,77) 60%,
-        rgb(230,127,99) 80%,
-        rgb(207,82,101) 100%
-    );
+    background:var(--score-color);
     -webkit-mask:conic-gradient(#000 0 var(--sweep,0%),transparent var(--sweep,0%));
     mask:conic-gradient(#000 0 var(--sweep,0%),transparent var(--sweep,0%));
     filter:drop-shadow(0 2px 2px var(--ring-shadow));
@@ -1430,12 +1420,6 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
     content:""; position:absolute; inset:19px; border-radius:50%;
     background:radial-gradient(ellipse at 35% 17%,var(--ring-top),var(--ring-bottom));
     box-shadow:0 1px 4px var(--ring-shadow),inset 0 1px 1px var(--ring-lip);
-}
-.ring-tip { position:absolute; inset:4px; z-index:1; transform:rotate(var(--sweep-angle,0deg)); }
-.ring-tip::before {
-    content:""; position:absolute; top:0; left:50%; width:15px; height:15px; border-radius:50%;
-    transform:translateX(-50%); background:radial-gradient(circle at 51% 29%,#ffffff9c,var(--score-color) 60%);
-    box-shadow:0 1px 2px var(--ring-shadow);
 }
 .ring-readout { position:relative; z-index:2; text-align:center; line-height:1.08; }
 .ring-value {
@@ -1614,7 +1598,6 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
             </header>
             <div class="hero-main">
                 <div class="ring" id="ring" role="group" aria-label="出口质量待测量">
-                    <span class="ring-tip" id="ring-tip" hidden></span>
                     <div class="ring-readout" aria-hidden="true"><strong class="ring-value" id="quality">—</strong></div>
                 </div>
                 <div>
