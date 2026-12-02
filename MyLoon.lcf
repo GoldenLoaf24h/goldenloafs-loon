@@ -73,15 +73,15 @@ Sub-RA = NameRegex, FilterKey = "(?i)^(?=.*(.*))(?!.*(德国|德國|法兰克福
 Sub-DE = NameRegex, FilterKey = "(?i)德国|德國|法兰克福|法蘭克福|柏林|\b(DE|DEU|Germany|Frankfurt|Berlin)\b"
 Sub-家宽 = NameRegex,MESL,FilterKey = "(?i)^(?=.*(?:🇺🇸|美国|美國|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|纽约|迈阿密|华盛顿|(?<![a-z0-9])(?:USA?|United[ _-]+States)(?![a-z])))(?=.*(?:家宽|家寬|家用宽带|家用寬頻|家庭宽带|家庭寬頻|住宅|(?<![a-z])(?:Residential|Home|FTTH)(?![a-z]))).*$"
 
-# 免费订阅：Free-ALL 供「时延优选」纯免费自动测速（零消耗 MESL）；Free-优选单独抽出免费订阅中的优质/优选节点（含香港旧家宽标注）供手动选用。
+# 免费订阅：Free-ALL 供「时延优选」纯免费自动测速（零消耗 MESL）；Free-优选仅保留新加坡/韩国/日本/美国四国的优质/优选节点，供「免费优选」自动测速。
 Free-ALL = NameRegex,免费,FilterKey = "(?i)^(?=.*(.))(?!.*(群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|总计|到期|机场|下次|重置|重新|设置|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|好友|失联|(\b(USE|USED|TOTAL|EXPIRE|EMAIL|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
-Free-优选 = NameRegex,免费,FilterKey = "(?i)^(?=.*(?:优质|優質|优选|優選|家宽|家寬|精品))(?=.*(.))(?!.*(群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|总计|到期|机场|下次|重置|重新|设置|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|好友|失联|(\b(USE|USED|TOTAL|EXPIRE|EMAIL|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
+Free-优选 = NameRegex,免费,FilterKey = "(?i)^(?!.*(?:🇭🇰|🇲🇴|🇹🇼|🇨🇳|香港|澳门|澳門|台湾|台灣|中国|中國|\b(?:HK|HKG|MO|MAC|TW|TWN|CN|CHN)\b|英国|英國|伦敦|倫敦|\b(?:UK|GB|GBR|Britain|United[ _-]+Kingdom)\b|德国|德國|法兰克福|法蘭克福|柏林|\b(?:DE|DEU|Germany|Frankfurt|Berlin)\b))(?=.*(?:优质|優質|优选|優選|家宽|家寬|精品))(?=.*(?:🇸🇬|🇰🇷|🇯🇵|🇺🇸|新加坡|新国|狮|韩国|韓國|首尔|首爾|日本|东京|東京|大阪|川日|泉日|埼玉|美国|美國|波特兰|波特蘭|达拉斯|俄勒冈|俄勒岡|凤凰城|鳳凰城|费利蒙|費利蒙|硅谷|矽谷|拉斯维加斯|拉斯維加斯|洛杉矶|洛杉磯|圣何塞|聖何塞|圣克拉拉|聖克拉拉|西雅图|西雅圖|芝加哥|纽约|紐約|迈阿密|邁阿密|华盛顿|華盛頓|\b(?:SG|SGP|Singapore|KR|KOR|Korea|Seoul|JP|JPN|Japan|US|USA|United[ _-]+States|America)\b))(?=.*(.))(?!.*(群|邀请|返利|循环|官网|客服|网站|网址|获取|订阅|流量|总计|到期|机场|下次|重置|重新|设置|版本|官址|备用|过期|已用|联系|邮箱|工单|贩卖|通知|倒卖|防止|国内|地址|频道|无法|说明|使用|提示|特别|访问|支持|教程|关注|更新|作者|加入|超时|收藏|福利|好友|失联|(\b(USE|USED|TOTAL|EXPIRE|EMAIL|Panel|Channel|Author|Traffic)(\d+)?\b|(\d{4}-\d{2}-\d{2}|\dG)))).*$"
 
 [Proxy Group]
 时延优选 = url-test,Free-ALL,interval = 300,tolerance = 80,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Auto.png
 手动选择 = select,故障转移,时延优选,免费优选,家宽组,香港节点,台湾节点,日本节点,韩国节点,新加坡节点,美国节点,英国节点,德国节点,澳门节点,其他地区,全部节点,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Proxy.png
 全部节点 = select,Sub-ALL,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Global.png
-免费优选 = select,Free-优选,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Speedtest.png
+免费优选 = url-test,Free-优选,interval = 180,tolerance = 50,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Speedtest.png
 故障转移 = fallback,Sub-ALL,interval = 180,max-timeout = 5000,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/ViuTV.png
 负载均衡 = load-balance,香港节点,澳门节点,台湾节点,日本节点,韩国节点,新加坡节点,美国节点,英国节点,interval = 300,max-timeout = 2000,algorithm = pcc,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Bypass.png
 低-倍率 = url-test,低倍率,interval = 180,tolerance = 80,img-url = https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Cellular.png
