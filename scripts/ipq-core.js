@@ -13,12 +13,12 @@
  * - 持久化节点缓存：同节点首次检测后持久化保存核心结果，综合概览与风险详情共享本地缓存直接读取，并支持单节点/全量清除；网页会话 90s 共享
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.4
+ * @Version: 1.1.5
  */
 
 "use strict";
 
-const VERSION = "1.1.4";
+const VERSION = "1.1.5";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const QUICK_CACHE_KEY = "myloon.ipq.quick";
@@ -26,6 +26,7 @@ const NODE_CORE_CACHE_KEY = "myloon.ipq.nodeCache.core";
 const NODE_MEDIA_CACHE_KEY = "myloon.ipq.nodeCache.media";
 const CLEAR_ARM_KEY = "myloon.ipq.clearAllArm";
 const MEDIA_CACHE_KEY = "myloon.ipq.media";
+const CACHE_SETTINGS_ORIGIN = "http://myloon.test";
 const MAX_CACHED_NODES = 80;
 const CLEAR_ALL_CONFIRM_MS = 20 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -102,12 +103,85 @@ main().catch((err) => {
 
 async function main() {
     if (isWebRequest) {
-        return handleWebModule();
+        return mode === "cache-settings" ? handleCacheSettings() : handleWebModule();
     }
     if (mode === "clear-cache") {
         return handleClearCache();
     }
     return handleQuickNative();
+}
+
+function cachedNodes(coreMap = readNodeCacheMap(NODE_CORE_CACHE_KEY), mediaMap = readNodeCacheMap(NODE_MEDIA_CACHE_KEY)) {
+    return new Set([...Object.keys(coreMap), ...Object.keys(mediaMap)]);
+}
+
+function clearAllCaches() {
+    return [NODE_CORE_CACHE_KEY, NODE_MEDIA_CACHE_KEY, QUICK_CACHE_KEY, CORE_CACHE_KEY, MEDIA_CACHE_KEY, CLEAR_ARM_KEY]
+        .map(deleteStoreKey)
+        .every(Boolean);
+}
+
+function handleCacheSettings() {
+    const method = String($request.method || "GET").toUpperCase();
+    if (method === "POST") {
+        const headers = Object.fromEntries(Object.entries($request.headers || {}).map(([key, value]) => [key.toLowerCase(), value]));
+        // A custom header prevents another website from triggering this action with a form.
+        if (headers["x-myloon-cache"] !== "clear" || (headers.origin && headers.origin !== CACHE_SETTINGS_ORIGIN)) {
+            return respondJson(403, { ok: false, error: "请在节点检测的缓存管理页操作。" });
+        }
+        const count = cachedNodes().size;
+        const ok = clearAllCaches();
+        return respondJson(ok ? 200 : 500, {
+            ok,
+            cleared: ok ? count : 0,
+            remaining: cachedNodes().size,
+            error: ok ? "" : "有缓存未能删除，请重试。",
+        });
+    }
+    if (method !== "GET") return respondJson(405, { ok: false, error: "不支持的请求方式。" });
+
+    const body = `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>节点检测 · 缓存管理</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:36px 20px;background:#f2f4f8;color:#1b2435;font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:440px;margin:auto}h1{font-size:28px;line-height:1.2;margin:0 0 18px}.card{background:#fff;border:1px solid #e1e6ef;border-radius:20px;padding:20px;box-shadow:0 8px 24px #2337500d}
+p{margin:0 0 16px;color:#536078}button{width:100%;min-height:48px;border:0;border-radius:12px;background:#fcecee;color:#9e1630;font:inherit;font-weight:650;cursor:pointer}button:disabled{opacity:.55;cursor:default}#status{margin-top:12px;min-height:1.55em}
+</style>
+<main><h1>缓存管理</h1><section class="card">
+<p id="count">已保存 ${cachedNodes().size} 个节点的结果</p>
+<p>清除综合概览、风险详情和 AI 与流媒体的记录。下次打开检测项时会重新测量。</p>
+<button id="clear" type="button">清空全部检测缓存</button>
+</section><p id="status" role="status"></p></main>
+<script>
+const button = document.getElementById('clear');
+const feedback = document.getElementById('status');
+button.addEventListener('click', async () => {
+    if (!confirm('清空全部节点检测缓存？')) return;
+    button.disabled = true;
+    feedback.textContent = '正在清空…';
+    try {
+        const response = await fetch('/ipquality/cache', { method: 'POST', headers: { 'X-MyLoon-Cache': 'clear' } });
+        const result = await response.json();
+        if (Number.isInteger(result.remaining)) {
+            document.getElementById('count').textContent = '已保存 ' + result.remaining + ' 个节点的结果';
+        }
+        if (!response.ok || !result.ok) throw new Error(result.error || '清空失败');
+        feedback.textContent = '已清空检测缓存。';
+    } catch (error) {
+        feedback.textContent = '未能完成清空，请刷新页面后重试。';
+    } finally {
+        button.disabled = false;
+    }
+});
+</script></html>`;
+    return $done({ response: { status: 200, headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+    }, body } });
 }
 
 function handleClearCache() {
@@ -117,20 +191,11 @@ function handleClearCache() {
     const node = String(envParams.node || "").trim();
     const coreMap = readNodeCacheMap(NODE_CORE_CACHE_KEY);
     const mediaMap = readNodeCacheMap(NODE_MEDIA_CACHE_KEY);
-    const allNodes = new Set([...Object.keys(coreMap), ...Object.keys(mediaMap)]);
-
-    const clearAllCaches = () => {
-        deleteStoreKey(NODE_CORE_CACHE_KEY);
-        deleteStoreKey(NODE_MEDIA_CACHE_KEY);
-        deleteStoreKey(QUICK_CACHE_KEY);
-        deleteStoreKey(CORE_CACHE_KEY);
-        deleteStoreKey(MEDIA_CACHE_KEY);
-        deleteStoreKey(CLEAR_ARM_KEY);
-    };
+    const allNodes = cachedNodes(coreMap, mediaMap);
 
     if (!node) {
         const total = allNodes.size;
-        clearAllCaches();
+        if (!clearAllCaches()) throw new Error("有缓存未能删除，请重试。");
         return $done({
             title: total > 0 ? "已清空全部缓存" : "暂无缓存数据",
             content: total > 0
@@ -158,7 +223,7 @@ function handleClearCache() {
         const legacyQuick = readJsonStore(QUICK_CACHE_KEY);
         if (legacyQuick && legacyQuick.node === node) deleteStoreKey(QUICK_CACHE_KEY);
 
-        const remaining = new Set([...Object.keys(coreMap), ...Object.keys(mediaMap)]).size;
+        const remaining = cachedNodes(coreMap, mediaMap).size;
         if (remaining > 0) {
             writeJsonStore(CLEAR_ARM_KEY, { at: Date.now() });
         } else {
@@ -168,7 +233,7 @@ function handleClearCache() {
             `节点：${truncate(node, 36)}`,
             `已清除：${clearedItems.join("、")}`,
             remaining > 0
-                ? `其余已缓存节点：${remaining} 个（20 秒内再点一次可清空全部，或在插件详情页直接清空）`
+                ? `其余已缓存节点：${remaining} 个（20 秒内再点一次可清空全部，也可使用插件详情页的「缓存管理」）`
                 : "全部节点缓存均已清空。",
         ];
         return $done({
@@ -180,7 +245,7 @@ function handleClearCache() {
     }
 
     if (allNodes.size === 0) {
-        clearAllCaches();
+        if (!clearAllCaches()) throw new Error("有缓存未能删除，请重试。");
         return $done({
             title: "暂无缓存数据",
             content: `节点「${truncate(node, 28)}」及其他节点当前均无本地缓存。`,
@@ -192,7 +257,7 @@ function handleClearCache() {
     const arm = readJsonStore(CLEAR_ARM_KEY);
     if (arm && (Date.now() - Number(arm.at || 0) <= CLEAR_ALL_CONFIRM_MS)) {
         const total = allNodes.size;
-        clearAllCaches();
+        if (!clearAllCaches()) throw new Error("有缓存未能删除，请重试。");
         return $done({
             title: "已清空全部缓存",
             content: `已清除全部 ${total} 个节点的本地检测缓存（含综合概览、风险详情与 AI / 流媒体记录）。`,
@@ -204,7 +269,7 @@ function handleClearCache() {
     writeJsonStore(CLEAR_ARM_KEY, { at: Date.now() });
     return $done({
         title: "本节点暂无缓存",
-        content: `节点「${truncate(node, 28)}」目前没有缓存，其余共缓存 ${allNodes.size} 个节点。\n20 秒内再次点按「清除缓存」可清空全部节点缓存；也可在插件详情页直接点按清空。`,
+        content: `节点「${truncate(node, 28)}」目前没有缓存，其余共缓存 ${allNodes.size} 个节点。\n20 秒内再次点按「清除缓存」可清空全部，也可使用插件详情页的「缓存管理」。`,
         icon: "trash",
         "title-color": "#FF9F0A",
     });
@@ -2659,10 +2724,11 @@ function writeJsonStore(key, obj) {
 
 function deleteStoreKey(key) {
     try {
-        const ok = $persistentStore.write(undefined, key);
-        if (ok === false) $persistentStore.write("", key);
+        if (!$persistentStore.read(key)) return true;
+        $persistentStore.write(null, key);
+        return !$persistentStore.read(key);
     } catch (_) {
-        try { $persistentStore.write("", key); } catch (__) {}
+        return false;
     }
 }
 
