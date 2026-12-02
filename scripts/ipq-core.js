@@ -13,12 +13,12 @@
  * - 持久化节点缓存：同节点首次检测后持久化保存核心结果，综合概览与风险详情共享本地缓存直接读取，并支持单节点/全量清除；网页会话 90s 共享
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.5
+ * @Version: 1.1.6
  */
 
 "use strict";
 
-const VERSION = "1.1.5";
+const VERSION = "1.1.6";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const QUICK_CACHE_KEY = "myloon.ipq.quick";
@@ -233,7 +233,7 @@ function handleClearCache() {
             `节点：${truncate(node, 36)}`,
             `已清除：${clearedItems.join("、")}`,
             remaining > 0
-                ? `其余已缓存节点：${remaining} 个（20 秒内再点一次可清空全部，也可使用插件详情页的「缓存管理」）`
+                ? `其余已缓存节点：${remaining} 个（20 秒内再点一次可清空全部，也可打开插件主页管理缓存）`
                 : "全部节点缓存均已清空。",
         ];
         return $done({
@@ -269,7 +269,7 @@ function handleClearCache() {
     writeJsonStore(CLEAR_ARM_KEY, { at: Date.now() });
     return $done({
         title: "本节点暂无缓存",
-        content: `节点「${truncate(node, 28)}」目前没有缓存，其余共缓存 ${allNodes.size} 个节点。\n20 秒内再次点按「清除缓存」可清空全部，也可使用插件详情页的「缓存管理」。`,
+        content: `节点「${truncate(node, 28)}」目前没有缓存，其余共缓存 ${allNodes.size} 个节点。\n20 秒内再次点按「清除缓存」可清空全部，也可打开插件主页管理缓存。`,
         icon: "trash",
         "title-color": "#FF9F0A",
     });

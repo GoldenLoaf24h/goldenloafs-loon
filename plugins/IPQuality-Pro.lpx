@@ -1,7 +1,7 @@
 #!name = 节点检测
-#!desc = 检测节点 IP 质量、风险、AI 与流媒体和网络性能。点击本页「缓存管理」查看或清空缓存。
-#!author = GoldenLoaf24h, 缓存管理[http://myloon.test/ipquality/cache]
-#!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
+#!desc = 检测节点 IP 质量、风险、AI 与流媒体和网络性能。点击「主页」查看或清空检测缓存。
+#!author = GoldenLoaf24h
+#!homepage = http://myloon.test/ipquality/cache
 #!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/ipquality-pro.png?v=2
 #!system = iOS,iPadOS
 #!loon_version = 3.5.1(983)
@@ -10,26 +10,26 @@
 #!type = normal
 
 [Argument]
-show_cache_shortcut = switch,true,tag=显示清缓存快捷项,desc=在节点长按菜单显示清除缓存。点上方「缓存管理」可清空全部。
+show_cache_shortcut = switch,true,tag=显示清缓存快捷项,desc=在节点长按菜单中显示清除缓存。清空全部请打开插件主页。
 
 [Script]
-generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "quick-overview") with tag="节点检测 · 综合概览", img_url="network.system", timeout=15
-generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "quick-risk") with tag="节点检测 · 风险详情", img_url="shield.lefthalf.filled.system", timeout=15
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "quick-overview") with tag="节点检测 · 综合概览", img_url="network.system", timeout=15
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "quick-risk") with tag="节点检测 · 风险详情", img_url="shield.lefthalf.filled.system", timeout=15
 generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-media.js?v=10", "quick-media") with tag="节点检测 · AI 与流媒体", img_url="play.tv.fill.system", timeout=18
-generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=15") with tag="节点检测 · 网页工作台", img_url="safari.system", timeout=8
-generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "clear-cache") with enable=${show_cache_shortcut}, tag="节点检测 · 清除缓存", img_url="trash.system", timeout=8
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=16") with tag="节点检测 · 网页工作台", img_url="safari.system", timeout=8
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "clear-cache") with enable=${show_cache_shortcut}, tag="节点检测 · 清除缓存", img_url="trash.system", timeout=8
 
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=15") with tag="节点检测接口 · 网页工作台", timeout=8
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/cache(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "cache-settings") with tag="节点检测接口 · 缓存管理", timeout=8
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=16") with tag="节点检测接口 · 网页工作台", timeout=8
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/cache(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "cache-settings") with tag="节点检测接口 · 缓存管理", timeout=8
 
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/ip(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "ip") with tag="节点检测接口 · 出口 IP", timeout=10
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/basic(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "basic") with tag="节点检测接口 · 基础与共识", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/types(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "types") with tag="节点检测接口 · 家宽鉴别", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/scores(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "scores") with tag="节点检测接口 · 多库评分", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/factors(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "factors") with tag="节点检测接口 · 风险特征", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/dnsbl(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "dnsbl") with tag="节点检测接口 · 实时黑名单", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/egress(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "egress") with tag="节点检测接口 · 双栈分流", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/status(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=12", "status") with tag="节点检测接口 · 数据审计", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/ip(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "ip") with tag="节点检测接口 · 出口 IP", timeout=10
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/basic(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "basic") with tag="节点检测接口 · 基础与共识", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/types(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "types") with tag="节点检测接口 · 家宽鉴别", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/scores(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "scores") with tag="节点检测接口 · 多库评分", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/factors(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "factors") with tag="节点检测接口 · 风险特征", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/dnsbl(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "dnsbl") with tag="节点检测接口 · 实时黑名单", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/egress(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "egress") with tag="节点检测接口 · 双栈分流", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/status(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=13", "status") with tag="节点检测接口 · 数据审计", timeout=15
 
 request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/media(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-media.js?v=10", "media") with tag="节点检测接口 · AI 与流媒体", timeout=18
 request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/regions(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-media.js?v=10", "regions") with tag="节点检测接口 · 地区一致性", timeout=18
