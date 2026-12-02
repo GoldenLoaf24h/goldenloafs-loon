@@ -1,5 +1,5 @@
 /**
- * IP 质量体检 Pro · AI 与流媒体解锁 + 地区一致性引擎
+ * 节点检测 · AI 与流媒体解锁 + 地区一致性引擎
  *
  * 同时服务于：
  * 1) Loon 原生快捷入口：quick-media
@@ -10,12 +10,12 @@
  * 并在同会话下缓存 90s，使 media 与 regions 共享一次探测。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.1
+ * @Version: 1.1.2
  */
 
 "use strict";
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const MEDIA_CACHE_KEY = "myloon.ipq.media";
@@ -51,7 +51,7 @@ main().catch((err) => {
         });
     } else {
         $done({
-            title: "IP 体检 · AI 与流媒体",
+            title: "节点检测 · AI 与流媒体",
             content: `检测失败：${msg}`,
             icon: "exclamationmark.triangle",
             "title-color": "#FF453A",
@@ -71,7 +71,7 @@ async function handleNative() {
     const node = String(envParams.node || "").trim();
     if (!node) {
         return $done({
-            title: "IP 体检 · AI 与流媒体",
+            title: "节点检测 · AI 与流媒体",
             content: "未获取到目标节点，请从 Loon 节点或策略组页面运行。",
             icon: "network.slash",
         });
@@ -628,13 +628,21 @@ function renderNativeHtml(data) {
     const aiItems = data.items.filter((x) => x.group === "AI");
     const streamItems = data.items.filter((x) => x.group !== "AI");
     const yesCount = data.items.filter((x) => x.status === "yes").length;
+    const partialCount = data.items.filter((x) => x.status === "partial" || x.status === "warn").length;
+    const noCount = data.items.filter((x) => x.status === "no").length;
+    const unkCount = data.items.length - yesCount - partialCount - noCount;
+    const headlineParts = [`已解锁 ${yesCount} 项`];
+    if (partialCount > 0) headlineParts.push(`部分 ${partialCount} 项`);
+    if (noCount > 0) headlineParts.push(`受限 ${noCount} 项`);
+    if (unkCount > 0) headlineParts.push(`未响应 ${unkCount} 项`);
+    const headline = yesCount === data.items.length ? `全部 ${yesCount} 项已解锁` : headlineParts.join(" · ");
     const secSec = (data.totalMs / 1000).toFixed(1);
 
     return [
         `<style>`,
         `.r-root{font-family:-apple-system,BlinkMacSystemFont;font-size:13px;line-height:1.45;text-align:left;word-break:break-word;padding:6px 0 28px}`,
         `.r-node{color:#8E8E93;font-size:11px;margin-bottom:3px}`,
-        `.r-score{font-size:20px;font-weight:800;color:#0A84FF;line-height:1.2;margin-bottom:6px}`,
+        `.r-score{font-size:16px;font-weight:800;color:#0A84FF;line-height:1.25;margin-bottom:6px}`,
         `.r-sec{font-size:13px;font-weight:700;color:#0A84FF;margin:12px 0 6px;line-height:1.3}`,
         `.r-line{margin-bottom:5px;line-height:1.4;font-size:13px}`,
         `.r-name{font-weight:600}`,
@@ -643,10 +651,10 @@ function renderNativeHtml(data) {
         `</style>`,
         `<div class="r-root">`,
         `<div class="r-node">节点 · ${esc(truncate(data.node, 32))}</div>`,
-        `<div class="r-score">${yesCount}/${data.items.length} 解锁</div>`,
+        `<div class="r-score">${esc(headline)}</div>`,
         renderSec("AI 与 Google", aiItems),
         renderSec("流媒体与社媒", streamItems),
-        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · 11 项 · ${secSec}s</div>`,
+        `<div class="r-foot">节点检测 v${VERSION} · 耗时 ${secSec}s</div>`,
         `</div>`,
     ].join("");
 }

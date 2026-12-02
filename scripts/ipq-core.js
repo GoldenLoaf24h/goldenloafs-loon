@@ -1,5 +1,5 @@
 /**
- * IP 质量体检 Pro · 核心法医级多源检测引擎
+ * 节点检测 · 核心多源评估引擎
  *
  * 同时服务于：
  * 1) Loon 节点/策略组原生快捷入口：quick-overview / quick-risk
@@ -9,19 +9,22 @@
  * - 零远程脚本二次拉取（消除上游每次点击先下 123KB JS 的 1~3 秒开销）
  * - Phase 1 出口竞速：5 路 IPv4（3 路非 Cloudflare + IPPure + CF Trace）+ 1 路 IPv6 并发，首个有效 IPv4 返回即刻触发 Phase 2
  * - Phase 2 零排队全并发：11 个实测可用免密钥情报源 + 4 路实时 DoH DNSBL + DoH PTR + RDAP 并发
- * - 会话快照缓存（90s）：同一网页会话下多个模块共享一次采集，其余模块 <10ms 返回
+ * - 统一四维评判标准：IP 性质 + 多库中位加权风控 + 去重风险特征 + 实时黑名单，消除单源波动与重复扣分
+ * - 会话快照缓存：网页会话 90s 共享；原生弹窗跨视图（概览 ↔ 详情）30s 复用同节点快照
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.1
+ * @Version: 1.1.2
  */
 
 "use strict";
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
+const QUICK_CACHE_KEY = "myloon.ipq.quick";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
+const QUICK_CROSSVIEW_TTL_MS = 30 * 1000;
 const HARD_DEADLINE_QUICK_MS = 3400;
 const HARD_DEADLINE_WEB_MS = 3800;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
@@ -62,8 +65,8 @@ const WEB_MODULES = {
 };
 
 const QUICK_MODULES = {
-    "quick-overview": "IP 体检 · 极速全景",
-    "quick-risk": "IP 体检 · 风险与黑名单",
+    "quick-overview": "节点检测 · 综合概览",
+    "quick-risk": "节点检测 · 风险详情",
 };
 
 const startedAt = Date.now();
@@ -82,7 +85,7 @@ main().catch((err) => {
         });
     } else {
         $done({
-            title: QUICK_MODULES[mode] || "IP 质量体检 Pro",
+            title: QUICK_MODULES[mode] || "节点检测",
             content: `检测失败：${msg}`,
             icon: "exclamationmark.triangle",
             "title-color": "#FF453A",
@@ -111,8 +114,33 @@ async function handleQuickNative() {
         });
     }
 
-    const report = await collectFullReport(node, { quick: true, nodeInfo: envParams.nodeInfo });
-    const html = renderNativeHtml(report, quickMode);
+    // 仅在 30 秒内切换同节点的「综合概览 ↔ 风险详情」时复用快照，保证两视图完全一致；
+    // 重复点击同一入口始终执行实时新测。
+    let report = null;
+    let reusedSnapshot = false;
+    const cached = readJsonStore(QUICK_CACHE_KEY);
+    if (
+        cached
+        && cached.node === node
+        && cached.report
+        && cached.quickMode !== quickMode
+        && (Date.now() - Number(cached.savedAt || 0) <= QUICK_CROSSVIEW_TTL_MS)
+    ) {
+        report = cached.report;
+        reusedSnapshot = true;
+    }
+
+    if (!report) {
+        report = await collectFullReport(node, { quick: true, nodeInfo: envParams.nodeInfo });
+    }
+    writeJsonStore(QUICK_CACHE_KEY, {
+        node,
+        quickMode,
+        savedAt: report.collectedAt || Date.now(),
+        report,
+    });
+
+    const html = renderNativeHtml(report, quickMode, reusedSnapshot);
     $done({
         title: "\u200B",
         htmlMessage: html,
@@ -188,6 +216,8 @@ async function handleWebModule() {
             countryCode: report.identity.countryCode,
             countryFlag: flagEmoji(report.identity.countryCode),
             location: report.identity.locationLabel,
+            latitude: report.identity.lat,
+            longitude: report.identity.lon,
             asn: report.identity.asn,
             org: report.identity.org,
             nature: report.nature.label,
@@ -197,6 +227,8 @@ async function handleWebModule() {
             grade: report.verdict.grade,
             level: report.verdict.level,
             color: report.verdict.color,
+            confidence: report.verdict.confidence.level,
+            confidenceLabel: report.verdict.confidence.label,
             sourcesOk: report.audit.okCount,
             sourcesTotal: report.audit.totalCount,
             collectMs: report.timing.totalMs,
@@ -531,10 +563,10 @@ async function collectFullReport(node, opts) {
     const entrance = buildEntrance(nodeInfo, raw.entrance, ip, identity.countryCode);
     const types = buildTypes(raw, ptrInfo, identity);
     const scores = buildRiskScores(raw);
-    const factors = buildRiskFactors(raw);
+    const factors = buildRiskFactors(raw, types.verdict.kind);
     const dnsbl = buildDnsblSummary(raw.dnsbl || [], raw.sfs, ptrInfo, raw.rdap);
-    const verdict = computeForensicVerdict(identity, types, scores, factors, dnsbl, egress);
     const audit = buildAudit(raw, telemetry, phase1Ms, Date.now() - tStart);
+    const verdict = computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit);
 
     return {
         version: VERSION,
@@ -964,7 +996,7 @@ function buildRiskScores(raw) {
     return list;
 }
 
-function buildRiskFactors(raw) {
+function buildRiskFactors(raw, natureKind) {
     const sources = [];
     const pushSource = (name, country, checks) => {
         const cleaned = {};
@@ -1050,18 +1082,133 @@ function buildRiskFactors(raw) {
 
     const dimensions = ["VPN", "代理", "Tor", "中继", "机房", "滥用", "黑名单", "机器人"];
     const summary = dimensions.map((dim) => {
-        let hit = 0;
+        const hitSources = [];
         let total = 0;
         sources.forEach((s) => {
             if (typeof s.checks[dim] === "boolean") {
                 total += 1;
-                if (s.checks[dim]) hit += 1;
+                if (s.checks[dim]) hitSources.push(s.name);
             }
         });
-        return { dim, hit, total };
+        const hit = hitSources.length;
+        const status = hit === 0
+            ? "clean"
+            : (hit >= 2 || (hit === 1 && total === 1))
+                ? "confirmed"
+                : "suspected";
+        const verdictLabel = status === "clean"
+            ? "未发现"
+            : status === "confirmed"
+                ? (hit >= 2 ? "多家标记" : "已标记")
+                : "个别库标记";
+        return { dim, hit, total, status, hitSources, verdictLabel };
     }).filter((d) => d.total > 0);
 
-    return { sources, summary };
+    const collectGroup = (dims) => {
+        const hitNames = [];
+        const checkedNames = [];
+        sources.forEach((s) => {
+            let hasAny = false;
+            let hitAny = false;
+            dims.forEach((d) => {
+                if (typeof s.checks[d] === "boolean") {
+                    hasAny = true;
+                    if (s.checks[d]) hitAny = true;
+                }
+            });
+            if (hasAny) {
+                checkedNames.push(s.name);
+                if (hitAny) hitNames.push(s.name);
+            }
+        });
+        return { hit: hitNames.length, total: checkedNames.length, hitSources: hitNames };
+    };
+
+    const vpGroup = collectGroup(["VPN", "代理"]);
+    const vpnOnly = collectGroup(["VPN"]);
+    const proxyOnly = collectGroup(["代理"]);
+    const relayOnly = collectGroup(["中继"]);
+    const dcGroup = collectGroup(["机房"]);
+    const abuseGroup = collectGroup(["滥用", "机器人", "黑名单"]);
+    const botOnly = collectGroup(["机器人"]);
+    const blOnly = collectGroup(["黑名单"]);
+    const torGroup = collectGroup(["Tor"]);
+
+    const vpCat = (() => {
+        if (vpGroup.hit >= 2 || (vpGroup.hit === 1 && vpGroup.total === 1)) {
+            const text = vpnOnly.hit > 0 && proxyOnly.hit > 0
+                ? "多家标记为代理/VPN"
+                : vpnOnly.hit > 0
+                    ? "明确 VPN 特征"
+                    : "多家标记为代理";
+            return { key: "vpn_proxy", name: "代理 / VPN", status: "confirmed", sev: "bad", label: text, hit: vpGroup.hit, total: vpGroup.total, hitSources: vpGroup.hitSources };
+        }
+        if (vpGroup.hit === 1) {
+            const text = vpnOnly.hit > 0 ? "个别库标记 VPN" : "个别库标记代理";
+            return { key: "vpn_proxy", name: "代理 / VPN", status: "suspected", sev: "warn", label: text, hit: vpGroup.hit, total: vpGroup.total, hitSources: vpGroup.hitSources };
+        }
+        if (relayOnly.hit > 0) {
+            return { key: "vpn_proxy", name: "代理 / VPN", status: "clean", sev: "warn", label: "中继网络特征", hit: 0, total: Math.max(vpGroup.total, relayOnly.total), hitSources: relayOnly.hitSources };
+        }
+        if (vpGroup.total > 0) {
+            return { key: "vpn_proxy", name: "代理 / VPN", status: "clean", sev: "ok", label: "未发现代理特征", hit: 0, total: vpGroup.total, hitSources: [] };
+        }
+        return { key: "vpn_proxy", name: "代理 / VPN", status: "unknown", sev: "muted", label: "暂未获取到数据", hit: 0, total: 0, hitSources: [] };
+    })();
+
+    const dcCat = (() => {
+        if (natureKind === "cdn") {
+            return { key: "datacenter", name: "机房属性", status: dcGroup.hit >= 2 ? "confirmed" : dcGroup.hit === 1 ? "suspected" : "clean", sev: "warn", label: "CDN 共享出口", hit: dcGroup.hit, total: dcGroup.total, hitSources: dcGroup.hitSources };
+        }
+        if (dcGroup.hit >= 2 || (dcGroup.hit === 1 && dcGroup.total === 1)) {
+            return { key: "datacenter", name: "机房属性", status: "confirmed", sev: "warn", label: "机房托管 IP", hit: dcGroup.hit, total: dcGroup.total, hitSources: dcGroup.hitSources };
+        }
+        if (dcGroup.hit === 1) {
+            return { key: "datacenter", name: "机房属性", status: "suspected", sev: "warn", label: "个别库标记机房", hit: dcGroup.hit, total: dcGroup.total, hitSources: dcGroup.hitSources };
+        }
+        if (dcGroup.total > 0) {
+            return { key: "datacenter", name: "机房属性", status: "clean", sev: "ok", label: "非机房网络", hit: 0, total: dcGroup.total, hitSources: [] };
+        }
+        return { key: "datacenter", name: "机房属性", status: "unknown", sev: "muted", label: "暂未获取到数据", hit: 0, total: 0, hitSources: [] };
+    })();
+
+    const abuseCat = (() => {
+        if (abuseGroup.hit >= 2) {
+            const text = botOnly.hit > 0 ? "存在滥用与机器人标记" : "多家标记滥用记录";
+            return { key: "abuse_rep", name: "滥用记录", status: "confirmed", sev: "bad", label: text, hit: abuseGroup.hit, total: abuseGroup.total, hitSources: abuseGroup.hitSources };
+        }
+        if (abuseGroup.hit === 1) {
+            const text = botOnly.hit > 0
+                ? "存在机器人流量标记"
+                : blOnly.hit > 0
+                    ? "外部黑名单有记录"
+                    : "存在轻度滥用记录";
+            return { key: "abuse_rep", name: "滥用记录", status: "suspected", sev: "warn", label: text, hit: abuseGroup.hit, total: abuseGroup.total, hitSources: abuseGroup.hitSources };
+        }
+        if (abuseGroup.total > 0) {
+            return { key: "abuse_rep", name: "滥用记录", status: "clean", sev: "ok", label: "无滥用记录", hit: 0, total: abuseGroup.total, hitSources: [] };
+        }
+        return { key: "abuse_rep", name: "滥用记录", status: "unknown", sev: "muted", label: "暂未获取到数据", hit: 0, total: 0, hitSources: [] };
+    })();
+
+    const torCat = (() => {
+        if (torGroup.hit >= 2 || (torGroup.hit === 1 && torGroup.total === 1)) {
+            return { key: "tor", name: "Tor 出口", status: "confirmed", sev: "bad", label: "确认为 Tor 出口", hit: torGroup.hit, total: torGroup.total, hitSources: torGroup.hitSources };
+        }
+        if (torGroup.hit === 1) {
+            return { key: "tor", name: "Tor 出口", status: "suspected", sev: "warn", label: "疑似 Tor 出口", hit: torGroup.hit, total: torGroup.total, hitSources: torGroup.hitSources };
+        }
+        if (torGroup.total > 0) {
+            return { key: "tor", name: "Tor 出口", status: "clean", sev: "ok", label: "未发现 Tor 特征", hit: 0, total: torGroup.total, hitSources: [] };
+        }
+        return { key: "tor", name: "Tor 出口", status: "unknown", sev: "muted", label: "暂未获取到数据", hit: 0, total: 0, hitSources: [] };
+    })();
+
+    return {
+        sources,
+        summary,
+        categories: [vpCat, dcCat, abuseCat, torCat],
+    };
 }
 
 function buildDnsblSummary(dnsblList, sfs, ptrInfo, rdap) {
@@ -1154,43 +1301,104 @@ function buildEntrance(nodeInfo, rawEntrance, landingIp, landingCountry) {
     };
 }
 
-function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress) {
+function weightedMedian(items) {
+    if (!items.length) return 0;
+    const sorted = items.slice().sort((a, b) => a.score - b.score);
+    const totalW = sorted.reduce((acc, x) => acc + x.weight, 0);
+    let acc = 0;
+    for (let i = 0; i < sorted.length; i += 1) {
+        acc += sorted[i].weight;
+        if (acc >= totalW / 2) return sorted[i].score;
+    }
+    return sorted[sorted.length - 1].score;
+}
+
+function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit) {
+    // 维度 1：IP 性质与原生归属（最稳定维度，同段/同 ASN 高度一致）
+    const isNative = identity.nativeStatus === "native";
+    const natureRiskMap = {
+        residential: isNative ? 8 : 15,
+        mobile: 14,
+        business: isNative ? 22 : 28,
+        dual_isp: 34,
+        datacenter: isNative ? 38 : 46,
+        cdn: 64,
+        unknown: 36,
+    };
+    const natureRisk = natureRiskMap[types.verdict.kind] !== undefined ? natureRiskMap[types.verdict.kind] : 36;
+
+    // 维度 2：多库风险评分共识（均值 + 中位数混合，并用性质先验平滑，防单库超时或极值拉偏）
     const weighted = scores.filter((s) => s.available && s.weight > 0 && s.score !== null);
-    let baseRisk = 25;
+    let vendorRisk = natureRisk;
     if (weighted.length > 0) {
-        const wSum = weighted.reduce((acc, s) => acc + s.weight, 0);
-        baseRisk = weighted.reduce((acc, s) => acc + s.score * (s.weight / wSum), 0);
+        const coveredW = weighted.reduce((acc, s) => acc + s.weight, 0);
+        const wMean = weighted.reduce((acc, s) => acc + s.score * s.weight, 0) / coveredW;
+        const wMed = weightedMedian(weighted);
+        const vendorCore = 0.50 * wMean + 0.50 * wMed;
+        const priorW = Math.max(0.18, (1 - Math.min(1, coveredW)) * 0.55);
+        vendorRisk = (vendorCore * coveredW + natureRisk * priorW) / (coveredW + priorW);
     }
 
-    let penalty = 0;
-    const dimMap = {};
-    factors.summary.forEach((d) => { dimMap[d.dim] = d; });
+    // 维度 3：去重风险特征（合并重叠维度，不重复扣分，不设陡峭阶跃阈值）
+    const catMap = {};
+    (factors.categories || []).forEach((c) => { catMap[c.key] = c; });
+    let factorRisk = 0;
+    const vp = catMap.vpn_proxy;
+    if (vp && vp.status === "confirmed") factorRisk += 38;
+    else if (vp && vp.status === "suspected") factorRisk += 18;
 
-    const ratio = (name) => (dimMap[name] && dimMap[name].total ? dimMap[name].hit / dimMap[name].total : 0);
-    if (ratio("Tor") > 0) penalty += 35;
-    if (ratio("黑名单") > 0) penalty += 22;
-    if (ratio("滥用") > 0) penalty += Math.round(20 * ratio("滥用"));
-    if (ratio("VPN") >= 0.4) penalty += Math.round(18 * ratio("VPN"));
-    if (ratio("代理") >= 0.4) penalty += Math.round(16 * ratio("代理"));
-    if (ratio("机器人") > 0) penalty += 14;
-    if (dnsbl.listedCount > 0) penalty += Math.min(35, dnsbl.listedCount * 16);
-    if (dnsbl.sfs && dnsbl.sfs.appears > 0) penalty += Math.min(18, 8 + dnsbl.sfs.frequency);
+    const dc = catMap.datacenter;
+    if (dc && dc.status === "confirmed") factorRisk += 10;
+    else if (dc && dc.status === "suspected") factorRisk += 5;
 
-    if (types.verdict.kind === "cdn") penalty += 14;
-    else if (types.verdict.kind === "datacenter") penalty += 6;
-    else if (types.verdict.kind === "residential" && baseRisk < 20 && dnsbl.listedCount === 0) penalty -= 6;
+    const ab = catMap.abuse_rep;
+    if (ab && ab.status === "confirmed") factorRisk += 24;
+    else if (ab && ab.status === "suspected") factorRisk += 14;
 
-    const riskScore = Math.max(0, Math.min(100, Math.round(baseRisk * 0.78 + penalty)));
+    const tor = catMap.tor;
+    if (tor && tor.status === "confirmed") factorRisk += 50;
+    else if (tor && tor.status === "suspected") factorRisk += 24;
+    factorRisk = Math.min(100, factorRisk);
+
+    // 维度 4：实时黑名单（未检测不视为洁净，按有界权重计入，单库波动不至于评分雪崩）
+    let dnsblRisk = null;
+    if (dnsbl.checkedCount > 0) {
+        if (dnsbl.listedCount === 0) dnsblRisk = 0;
+        else if (dnsbl.listedCount === 1) dnsblRisk = 42;
+        else if (dnsbl.listedCount === 2) dnsblRisk = 74;
+        else dnsblRisk = 100;
+    }
+
+    const parts = [
+        { value: natureRisk, weight: 0.35 },
+        { value: vendorRisk, weight: 0.30 },
+        { value: factorRisk, weight: 0.20 },
+    ];
+    if (dnsblRisk !== null) {
+        parts.push({ value: dnsblRisk, weight: 0.15 });
+    }
+    const wTotal = parts.reduce((acc, p) => acc + p.weight, 0);
+    let rawRisk = parts.reduce((acc, p) => acc + p.value * p.weight, 0) / wTotal;
+    if (egress.splitDetected) rawRisk += 4;
+
+    const riskScore = Math.max(0, Math.min(100, Math.round(rawRisk)));
     const purityScore = Math.max(0, Math.min(100, 100 - riskScore));
 
     let grade = "B";
-    let level = "中等可用";
+    let level = "常规可用";
     let color = "#FF9F0A";
-    if (purityScore >= 86) { grade = "S"; level = "极纯净"; color = "#30D158"; }
-    else if (purityScore >= 72) { grade = "A"; level = "优质纯净"; color = "#32D74B"; }
-    else if (purityScore >= 55) { grade = "B"; level = "中风险 / 可用"; color = "#FF9F0A"; }
-    else if (purityScore >= 35) { grade = "C"; level = "高风险"; color = "#FF6961"; }
-    else { grade = "D"; level = "极高风险"; color = "#FF453A"; }
+    if (riskScore <= 15) { grade = "S"; level = "极纯净"; color = "#30D158"; }
+    else if (riskScore <= 28) { grade = "A"; level = "优质可用"; color = "#32D74B"; }
+    else if (riskScore <= 42) { grade = "B"; level = "常规可用"; color = "#FF9F0A"; }
+    else if (riskScore <= 68) { grade = "C"; level = "风险偏高"; color = "#FF6961"; }
+    else { grade = "D"; level = "高危受限"; color = "#FF453A"; }
+
+    const okCount = audit ? audit.okCount : weighted.length + factors.sources.length;
+    const confidence = weighted.length >= 4 && okCount >= 9
+        ? { level: "high", label: "高" }
+        : weighted.length >= 2 && okCount >= 6
+            ? { level: "medium", label: "中" }
+            : { level: "low", label: "低" };
 
     const cc = identity.countryCode;
     const aiCountryOk = cc && !AI_RESTRICTED_COUNTRIES.has(cc);
@@ -1199,47 +1407,49 @@ function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress)
             name: "Claude / 严风控 AI",
             status: !aiCountryOk
                 ? "no"
-                : (types.verdict.kind === "residential" || types.verdict.kind === "mobile") && purityScore >= 72
+                : (types.verdict.kind === "residential" || types.verdict.kind === "mobile") && riskScore <= 28
                     ? "yes"
-                    : types.verdict.kind === "cdn" || purityScore < 55
+                    : types.verdict.kind === "cdn" || riskScore > 42
                         ? "no"
                         : "warn",
             reason: !aiCountryOk
-                ? `地区 ${cc || "未知"} 受限`
+                ? `地区 ${cc || "未知"} 不支持`
                 : types.verdict.kind === "cdn"
-                    ? "CDN 共享出口易被拒"
-                    : purityScore >= 72 && (types.verdict.kind === "residential" || types.verdict.kind === "mobile")
-                        ? "家宽低风控，极佳"
-                        : purityScore >= 55
+                    ? "共享出口易被拒"
+                    : riskScore <= 28 && (types.verdict.kind === "residential" || types.verdict.kind === "mobile")
+                        ? "家宽低风控，推荐使用"
+                        : riskScore <= 42
                             ? "机房/商宽可用，建议备家宽"
-                            : "风险分偏高，易触发风控",
+                            : "风险偏高，易触发风控",
         },
         {
             name: "Google / CF 过盾",
-            status: dnsbl.listedCount > 0 || purityScore < 45
+            status: dnsbl.listedCount >= 2 || riskScore >= 69
                 ? "no"
-                : types.verdict.kind === "cdn" || purityScore < 70
+                : dnsbl.listedCount === 1 || types.verdict.kind === "cdn" || riskScore > 30
                     ? "warn"
                     : "yes",
-            reason: dnsbl.listedCount > 0
-                ? `命中 ${dnsbl.listedCount} 个黑名单，易弹验证`
-                : purityScore >= 70 && types.verdict.kind !== "cdn"
-                    ? "黑名单洁净，过盾顺畅"
-                    : "偶发人机验证",
+            reason: dnsbl.listedCount >= 2 || riskScore >= 69
+                ? "污点较重，频繁弹验证"
+                : dnsbl.listedCount === 1
+                    ? "偶发黑名单，可能弹验证"
+                    : riskScore <= 30 && types.verdict.kind !== "cdn"
+                        ? "黑名单洁净，过盾顺畅"
+                        : "偶发人机验证",
         },
         {
             name: "流媒体 / 社媒",
-            status: identity.nativeStatus === "native" && purityScore >= 65 ? "yes" : "warn",
-            reason: identity.nativeStatus === "native" && purityScore >= 65
-                ? "原生定位一致，解锁潜力高"
+            status: identity.nativeStatus === "native" && riskScore <= 35 ? "yes" : "warn",
+            reason: identity.nativeStatus === "native" && riskScore <= 35
+                ? "原生 IP，解锁潜力高"
                 : identity.nativeStatus === "broadcast"
-                    ? "广播 IP，具体看流媒体实测"
-                    : "需结合流媒体模块实测",
+                    ? "广播 IP，需结合实测"
+                    : "需结合流媒体实测",
         },
         {
             name: "GitHub / 日常浏览",
-            status: purityScore >= 30 ? "yes" : "warn",
-            reason: purityScore >= 30 ? "完全胜任" : "IP 污点较重",
+            status: riskScore < 69 ? "yes" : "warn",
+            reason: riskScore < 69 ? "完全可用" : "污点较重，偶发限流",
         },
     ];
 
@@ -1249,10 +1459,17 @@ function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress)
         grade,
         level,
         color,
+        confidence,
+        breakdown: {
+            natureRisk: Math.round(natureRisk),
+            vendorRisk: Math.round(vendorRisk),
+            factorRisk: Math.round(factorRisk),
+            dnsblRisk,
+        },
         numericEngines: weighted.length,
         factorEngines: factors.sources.length,
         scenarios,
-        egressWarning: egress.splitDetected ? "检测到多出口分流（不同站点落地 IP 不一致）" : "",
+        egressWarning: egress.splitDetected ? "多出口动态轮换（不同请求可能分配同段不同出口 IP）" : "",
     };
 }
 
@@ -1464,7 +1681,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
     if (mod === "basic") {
         const divNote = id.countryConsensus.diverged.length
             ? `存在定位分歧：${id.countryConsensus.diverged.map((d) => `${d.source}=${d.code}`).join("、")}`
-            : `全源一致 (${id.countryConsensus.matched}/${id.countryConsensus.total} 库)`;
+            : "多库定位一致";
         const mapLink = id.lat !== null && id.lon !== null
             ? `<a class="ipq-link" href="https://maps.apple.com/?ll=${id.lat},${id.lon}" target="_blank" rel="noopener">Apple 地图 (${id.lat.toFixed(2)}, ${id.lon.toFixed(2)})</a>`
             : "无坐标";
@@ -1474,7 +1691,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
 
         const html = [
             `<div class="ipq-kpi-grid">`,
-            `<div class="ipq-kpi"><div class="ipq-kpi-l">综合纯净度</div><div class="ipq-kpi-v" style="color:${v.color}">${v.grade} · ${v.purityScore}<span class="ipq-unit">/100</span></div><div class="ipq-kpi-s">${esc(v.level)} · 风险分 ${v.riskScore}</div></div>`,
+            `<div class="ipq-kpi"><div class="ipq-kpi-l">综合风险评级</div><div class="ipq-kpi-v" style="color:${v.color}">${v.grade} 级 · ${v.riskScore}<span class="ipq-unit"> 分</span></div><div class="ipq-kpi-s">${esc(v.level)} · 数据可信度${esc(v.confidence.label)}</div></div>`,
             `<div class="ipq-kpi"><div class="ipq-kpi-l">真实属性</div><div class="ipq-kpi-v ipq-v-sm">${esc(report.nature.label)}</div><div class="ipq-kpi-s">${esc(id.nativeLabel)}</div></div>`,
             `<div class="ipq-kpi"><div class="ipq-kpi-l">落地定位</div><div class="ipq-kpi-v ipq-v-sm">${esc(id.locationLabel)}</div><div class="ipq-kpi-s">${esc(divNote)}</div></div>`,
             `</div>`,
@@ -1495,7 +1712,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
 
         const text = [
             `【基础身份与共识】${ipShow} (${id.locationLabel})`,
-            `纯净度: ${v.grade} ${v.purityScore}/100 (${v.level}) | 性质: ${report.nature.label} | ${id.nativeLabel}`,
+            `综合评级: ${v.grade} 级 · ${v.level} (综合风险 ${v.riskScore} 分 · 可信度${v.confidence.label}) | 性质: ${report.nature.label} | ${id.nativeLabel}`,
             report.entrance ? `入口链路: ${formatEntranceSummary(report.entrance, maskIP)}` : "",
             `ASN: ${id.asn} ${id.org} | 路由: ${id.route}`,
             `定位共识: ${divNote} | RIR 注册地: ${id.registeredCode || "未知"}`,
@@ -1530,21 +1747,21 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
             return `<div class="ipq-score-row"><div class="ipq-score-top"><span class="ipq-score-n">${esc(s.name)}</span><span class="ipq-badge ipq-b-${cls}">${esc(s.level.label)} · ${esc(s.detail)}</span></div><div class="ipq-bar"><div class="ipq-bar-f ipq-f-${cls}" style="width:${pct}%"></div></div></div>`;
         }).join("");
         const html = [
-            `<div class="ipq-banner"><strong>加权综合风险分：${v.riskScore} / 100</strong>（纯净度 ${v.purityScore} · ${v.grade} 级 · 基于 ${v.numericEngines} 引擎）</div>`,
+            `<div class="ipq-banner"><strong>综合风险：${v.riskScore} 分</strong>（${v.grade} 级 · ${esc(v.level)} · 数据可信度${esc(v.confidence.label)}）</div>`,
             `<div class="ipq-score-list">${rows}</div>`,
-            `<div class="ipq-note">${esc(cacheTag)} · 权重经可用引擎动态归一化。</div>`,
+            `<div class="ipq-note">${esc(cacheTag)} · 综合 IP 性质、多库评分、风险特征与实时黑名单统一计算。</div>`,
         ].join("");
         const text = [
-            `【多引擎风险评分】综合风险 ${v.riskScore}/100 (纯净度 ${v.purityScore})`,
+            `【多库风控评分】${v.grade} 级 · ${v.level} · 综合风险 ${v.riskScore} 分 (数据可信度${v.confidence.label})`,
             ...report.scores.map((s) => `  - ${s.name}: ${s.available ? `${s.detail} (${s.level.label})` : "未返回"}`),
         ].join("\n");
         return { html, text };
     }
 
     if (mod === "factors") {
-        const chips = report.factors.summary.map((d) => {
-            const cls = d.hit === 0 ? "ok" : (d.dim === "机房" ? "warn" : "bad");
-            return `<span class="ipq-chip ipq-b-${cls}">${esc(d.dim)} ${d.hit}/${d.total}</span>`;
+        const chips = (report.factors.categories || []).map((c) => {
+            const cls = c.sev === "bad" ? "bad" : c.sev === "warn" ? "warn" : c.sev === "ok" ? "ok" : "muted";
+            return `<span class="ipq-chip ipq-b-${cls}">${esc(c.name)}：${esc(c.label)}</span>`;
         }).join("");
         const cards = report.factors.sources.map((s) => {
             const hits = Object.keys(s.checks).filter((k) => s.checks[k] === true);
@@ -1557,7 +1774,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
             `<div class="ipq-note">${esc(cacheTag)}</div>`,
         ].join("");
         const text = [
-            `【风险因子共识】` + report.factors.summary.map((d) => `${d.dim}:${d.hit}/${d.total}`).join(" · "),
+            `【风险特征判断】` + (report.factors.categories || []).map((c) => `${c.name}：${c.label}`).join(" · "),
             ...report.factors.sources.map((s) => {
                 const hits = Object.keys(s.checks).filter((k) => s.checks[k] === true);
                 return `  - ${s.name}: ${hits.length ? `命中 ${hits.join("、")}` : "洁净"}`;
@@ -1570,27 +1787,35 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
         const d = report.dnsbl;
         const zoneChips = d.zones.map((z) => {
             const cls = !z.checked ? "muted" : z.listed ? "bad" : "ok";
-            const label = !z.checked ? `${z.label}: 跳过` : z.listed ? `${z.label}: 命中 (${z.code})` : `${z.label}: 洁净`;
+            const label = !z.checked ? `${z.label}：未检测` : z.listed ? `${z.label}：已拉黑 (${z.code})` : `${z.label}：洁净`;
             return `<span class="ipq-chip ipq-b-${cls}">${esc(label)}</span>`;
         }).join("");
         const sfsText = d.sfs
-            ? (d.sfs.appears > 0 ? `命中 (${d.sfs.frequency} 次举报${d.sfs.lastSeen ? ` · 最近 ${d.sfs.lastSeen}` : ""})` : "洁净 (0 次举报)")
-            : "未返回";
+            ? (d.sfs.appears > 0 ? `有举报记录（${d.sfs.frequency} 次${d.sfs.lastSeen ? ` · 最近 ${d.sfs.lastSeen}` : ""}）` : "无举报记录")
+            : "未获取到数据";
         const rdapText = d.rdap
             ? [d.rdap.country ? `${flagEmoji(d.rdap.country)} ${d.rdap.country}` : "", d.rdap.cidr || d.rdap.range, d.rdap.name].filter(Boolean).join(" · ")
             : "未返回";
+        const hitZoneNames = d.zones.filter((z) => z.listed).map((z) => z.label).join("、");
+        const dnsblBanner = d.checkedCount === 0
+            ? `<strong class="ipq-txt-muted">实时黑名单均未响应，本次未纳入黑名单项</strong>`
+            : d.listedCount > 0
+                ? `<strong class="ipq-txt-bad">命中黑名单：${esc(hitZoneNames)}</strong>`
+                : d.checkedCount < d.zones.length
+                    ? `<strong class="ipq-txt-ok">已检测黑名单全部洁净（部分库超时未检测）</strong>`
+                    : `<strong class="ipq-txt-ok">实时黑名单全部洁净</strong>`;
         const html = [
-            `<div class="ipq-banner">${d.listedCount === 0 ? `<strong class="ipq-txt-ok">4 路实时 DNSBL 全绿洁净</strong>` : `<strong class="ipq-txt-bad">警告：命中 ${d.listedCount} 个实时黑名单</strong>`}</div>`,
+            `<div class="ipq-banner">${dnsblBanner}</div>`,
             `<div class="ipq-chip-wrap">${zoneChips}</div>`,
             `<div class="ipq-kv-list">`,
             kvRow("StopForumSpam", sfsText),
             kvRow("PTR 反向解析", d.ptr.hostname ? `${d.ptr.hostname} · ${d.ptr.label}` : "无 PTR 记录"),
             kvRow("RDAP 权威分配", rdapText),
             `</div>`,
-            `<div class="ipq-note">通过 Google/Cloudflare DoH 实时查询，已过滤公共解析器策略误报码。</div>`,
+            `<div class="ipq-note">通过阿里 DoH 直连实时查询，已过滤解析器策略误报码，超时项标为未检测。</div>`,
         ].join("");
         const text = [
-            `【实时黑名单与反解】DNSBL 命中 ${d.listedCount}/${d.checkedCount} | StopForumSpam: ${sfsText}`,
+            `【实时黑名单与反解】黑名单: ${d.checkedCount === 0 ? "未检测" : d.listedCount > 0 ? `命中 ${hitZoneNames}` : "洁净"} | 论坛举报: ${sfsText}`,
             `PTR: ${d.ptr.hostname || "无"} (${d.ptr.label}) | RDAP: ${rdapText}`,
         ].join("\n");
         return { html, text };
@@ -1636,7 +1861,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
     return { html, text };
 }
 
-function renderNativeHtml(report, quickMode) {
+function renderNativeHtml(report, quickMode, reusedSnapshot) {
     const id = report.identity;
     const v = report.verdict;
     const d = report.dnsbl;
@@ -1644,17 +1869,21 @@ function renderNativeHtml(report, quickMode) {
 
     const kv = (label, valueHtml) =>
         `<div class="r-line"><span class="r-lbl">${esc(label)}</span>&nbsp;&nbsp;<span class="r-val">${valueHtml}</span></div>`;
+    const sevColor = (sev) => (sev === "bad" ? "#FF453A" : sev === "warn" ? "#FF9F0A" : sev === "ok" ? "#30D158" : "#8E8E93");
 
     const shortNature = (label) => String(label || "")
-        .replace(/\s*\((?:Datacenter|Residential|Business|Mobile)\)/gi, "")
-        .replace("CDN / Anycast 边缘", "CDN / Anycast")
+        .replace(/\s*\((?:Datacenter|Residential ISP|Residential|Business|Mobile|Hybrid|ISP)\)/gi, "")
+        .replace("CDN / Anycast 边缘", "CDN 共享出口")
+        .replace("机房托管 IP", "机房 IP")
         .trim();
     const shortNative = (label) => String(label || "")
         .replace(/\s*\((?:Native|Broadcast)\)/gi, "")
-        .replace("Anycast / CDN 出口", "Anycast 共享出口")
+        .replace(/Anycast\s*\/\s*CDN\s*出口(?:\s*\([^)]*\))?/i, "共享出口（非原生）")
+        .replace(/原生 IP\s*\([^)]*\)/i, "原生 IP")
+        .replace(/广播 IP\s*\([^)]*\)/i, "广播 IP")
         .trim();
     const shortScore = (s) => {
-        const num = s.score !== null && s.score !== undefined ? `${s.score}` : esc(s.detail);
+        const num = s.score !== null && s.score !== undefined ? `${s.score} 分` : esc(s.detail);
         return s.name.includes("分流") ? `分流 ${num}` : num;
     };
     const shortEngineName = (name) => String(name || "").replace(/\s*\(分流出口\)/, "");
@@ -1664,25 +1893,64 @@ function renderNativeHtml(report, quickMode) {
         return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-val">${esc(shortEngineName(s.name))}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(shortScore(s))} · ${esc(s.level.label)}</span></div>`;
     }).join("");
 
-    const hitFactors = report.factors.summary.filter((item) => item.hit > 0);
-    const cleanFactors = report.factors.summary.filter((item) => item.hit === 0);
-    const factorHitText = hitFactors.map((item) => `${item.dim}(${item.hit}/${item.total})`).join(" · ");
-    const factorCleanText = cleanFactors.map((item) => item.dim).join(" · ");
+    const categories = report.factors.categories || [];
+    const catRow = (cat) => {
+        const c = sevColor(cat.sev);
+        return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-lbl">${esc(cat.name)}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(cat.label)}</span></div>`;
+    };
+    const overviewCatRows = categories
+        .filter((cat) => cat.key !== "tor" || cat.hit > 0)
+        .map(catRow)
+        .join("");
+    const fullCatRows = categories.map(catRow).join("");
 
     const dnsblPairs = [];
     for (let i = 0; i < d.zones.length; i += 2) {
         const pair = d.zones.slice(i, i + 2).map((z) => {
             const c = !z.checked ? "#8E8E93" : z.listed ? "#FF453A" : "#30D158";
-            const st = !z.checked ? "超时" : z.listed ? "命中" : "洁净";
+            const st = !z.checked ? "未检测" : z.listed ? "已拉黑" : "洁净";
             return `<span style="color:${c};font-weight:600">● ${esc(z.label)} ${st}</span>`;
         }).join("&nbsp;&nbsp;&nbsp;");
         dnsblPairs.push(`<div class="r-line">${pair}</div>`);
     }
-    const dnsblSummaryHtml = d.checkedCount === 0
-        ? `<span style="color:#8E8E93">未返回</span>`
-        : d.listedCount > 0
-            ? `<span style="color:#FF453A">命中 ${d.listedCount}/${d.checkedCount} (${esc(d.zones.filter((z) => z.listed).map((z) => z.label).join(","))})</span>`
-            : `<span style="color:#30D158">${d.checkedCount}/${d.zones.length} 洁净</span>`;
+    const dnsblOverviewRow = (() => {
+        if (d.checkedCount === 0) {
+            return `<div class="r-line"><span style="color:#8E8E93">●</span>&nbsp;<span class="r-lbl">黑名单</span>&nbsp;&nbsp;<span class="r-val" style="color:#8E8E93">检测超时，未获取</span></div>`;
+        }
+        if (d.listedCount > 0) {
+            const names = d.zones.filter((z) => z.listed).map((z) => z.label).join("、");
+            return `<div class="r-line"><span style="color:#FF453A">●</span>&nbsp;<span class="r-lbl">黑名单</span>&nbsp;&nbsp;<span class="r-val" style="color:#FF453A">命中 ${esc(names)}</span></div>`;
+        }
+        const note = d.checkedCount < d.zones.length ? "未命中（部分库超时）" : "全部洁净";
+        return `<div class="r-line"><span style="color:#30D158">●</span>&nbsp;<span class="r-lbl">黑名单</span>&nbsp;&nbsp;<span class="r-val" style="color:#30D158">${note}</span></div>`;
+    })();
+
+    const vendorSummaryRow = (() => {
+        const avail = report.scores.filter((s) => s.available && s.weight > 0);
+        if (!avail.length) {
+            return `<div class="r-line"><span style="color:#8E8E93">●</span>&nbsp;<span class="r-lbl">风控库</span>&nbsp;&nbsp;<span class="r-val" style="color:#8E8E93">暂未获取到评分</span></div>`;
+        }
+        const high = avail.filter((s) => s.level.sev >= 3).length;
+        const mid = avail.filter((s) => s.level.sev === 2).length;
+        const low = avail.filter((s) => s.level.sev <= 1).length;
+        let text = "";
+        let c = "#30D158";
+        if (high === 0 && mid === 0) {
+            text = "各库均为低风险";
+            c = "#30D158";
+        } else if (low === 0 && mid === 0) {
+            text = "各库均为高风险";
+            c = "#FF453A";
+        } else {
+            const segs = [];
+            if (high > 0) segs.push(`${high} 家高风险`);
+            if (mid > 0) segs.push(`${mid} 家中风险`);
+            if (low > 0) segs.push(`${low} 家低风险`);
+            text = segs.join(" · ");
+            c = high >= 2 ? "#FF453A" : (high === 1 || mid > 0) ? "#FF9F0A" : "#30D158";
+        }
+        return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-lbl">风控库</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(text)}</span></div>`;
+    })();
 
     const shortScenName = (name) => ({
         "Claude / 严风控 AI": "Claude / AI",
@@ -1692,8 +1960,7 @@ function renderNativeHtml(report, quickMode) {
     }[name] || name);
     const shortScenReason = (reason) => String(reason || "")
         .replace("需结合流媒体模块实测", "结合流媒体实测")
-        .replace("广播 IP，具体看流媒体实测", "广播段，看实测")
-        .replace("纯净度与风险控制优秀", "风控表现优秀")
+        .replace("广播 IP，需结合实测", "广播 IP，看实测")
         .trim();
 
     const scenarioRows = v.scenarios.map((s) => {
@@ -1706,39 +1973,42 @@ function renderNativeHtml(report, quickMode) {
         const ent = report.entrance;
         const topo = String(ent.topology || "").replace("跨境中转 / 链式落地", "跨境中转").replace("国内中转 / 专线", "国内中转");
         if (ent.isDirect) return kv("入口", esc(`${topo}${ent.protocol ? ` · ${ent.protocol}` : ""}`));
-        const compactLoc = String(ent.locationLabel || "").replace(/\s+[A-Z]{2}\s*·\s*/, " ").trim();
-        const loc = compactLoc ? ` · ${truncate(compactLoc, 16)}` : "";
-        const subIp = ent.ip ? `<div class="r-sub">入口 IP · ${esc(ent.ip)}${ent.protocol ? ` · ${esc(ent.protocol)}` : ""}</div>` : "";
+        const compactLoc = String(ent.locationLabel || "")
+            .replace(/\s*\([^)]*\)\s*$/, "")
+            .replace(/\s+[A-Z]{2}\s*·\s*/, " ")
+            .trim();
+        const loc = compactLoc ? ` · ${truncate(compactLoc, 18)}` : "";
+        const subIp = ent.ip ? `<div class="r-sub">${esc(ent.ip)}${ent.protocol ? ` · ${esc(ent.protocol)}` : ""}</div>` : "";
         return kv("入口", esc(`${topo}${loc}`)) + subIp;
     })();
 
     const asnLine = [id.asn, truncate(id.org, 24)].filter(Boolean).join(" · ");
-    const locLine = `${id.locationLabel} (${id.countryConsensus.matched}/${id.countryConsensus.total}库)`;
+    const locLine = id.countryConsensus.diverged.length > 0
+        ? `${id.locationLabel} · 定位有分歧`
+        : id.locationLabel;
     const secSec = (report.timing.totalMs / 1000).toFixed(1);
 
     const bodySections = isRiskOnly
         ? [
-            `<div class="r-sec">▮ 多库风险评分 (${v.numericEngines}库)</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}`,
-            `<div class="r-sec">▮ 风险因子 (${v.factorEngines}库)</div>`
-                + (factorHitText ? `<div class="r-line"><span style="color:#FF453A;font-weight:600">命中</span>&nbsp;&nbsp;<span style="color:#FF453A;font-weight:600">${esc(factorHitText)}</span></div>` : "")
-                + (factorCleanText ? `<div class="r-line"><span style="color:#30D158;font-weight:600">未命中</span>&nbsp;&nbsp;<span style="color:#30D158">${esc(factorCleanText)}</span></div>` : ""),
+            `<div class="r-sec">▮ 多库风控评分</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}`,
+            `<div class="r-sec">▮ 风险特征判断</div>${fullCatRows || '<div class="r-muted">暂无特征数据</div>'}`,
             `<div class="r-sec">▮ 黑名单与反解</div>`
                 + dnsblPairs.join("")
-                + kv("SFS 论坛", d.sfs ? (d.sfs.appears > 0 ? `<span style="color:#FF453A">命中 ${d.sfs.frequency} 次</span>` : `<span style="color:#30D158">洁净</span>`) : `<span style="color:#8E8E93">未返回</span>`)
-                + kv("PTR 反解", esc(truncate(id.ptr || "无", 28))),
+                + kv("论坛举报", d.sfs ? (d.sfs.appears > 0 ? `<span style="color:#FF453A">有 ${d.sfs.frequency} 次举报</span>` : `<span style="color:#30D158">无记录</span>`) : `<span style="color:#8E8E93">未获取</span>`)
+                + kv("反向解析", esc(truncate(id.ptr || "无 PTR 记录", 28))),
         ]
         : [
             `<div class="r-sec">▮ 基础画像</div>`
                 + kv("性质", esc(shortNature(report.nature.label)))
-                + kv("原生", esc(shortNative(id.nativeLabel)))
+                + kv("归属", esc(shortNative(id.nativeLabel)))
                 + entranceRows
                 + (report.ipv6 ? kv("IPv6", esc(truncate(report.ipv6, 26))) : "")
-                + (report.egress.splitDetected ? kv("分流", `<span style="color:#FF9F0A">多出口落地不一致</span>`) : ""),
-            `<div class="r-sec">▮ 风险与黑名单</div>`
-                + (scoreRows || '<div class="r-muted">暂无可用评分</div>')
-                + kv("黑名单", dnsblSummaryHtml)
-                + kv("风险项", factorHitText ? `<span style="color:#FF453A">${esc(factorHitText)}</span>` : `<span style="color:#30D158">全部未命中</span>`),
-            `<div class="r-sec">▮ 场景建议</div>${scenarioRows}`,
+                + (report.egress.splitDetected ? kv("出口", `<span style="color:#FF9F0A">多出口动态轮换</span>`) : ""),
+            `<div class="r-sec">▮ 风险判断</div>`
+                + overviewCatRows
+                + dnsblOverviewRow
+                + vendorSummaryRow,
+            `<div class="r-sec">▮ 使用建议</div>${scenarioRows}`,
         ];
 
     return [
@@ -1760,11 +2030,11 @@ function renderNativeHtml(report, quickMode) {
         `<div class="r-root">`,
         `<div class="r-node">节点 · ${esc(truncate(report.node, 32))}</div>`,
         `<div class="r-ip">${esc(report.ip)}</div>`,
-        `<div class="r-grade" style="color:${v.color}">● ${v.grade} 级 · 纯净度 ${v.purityScore} · ${esc(v.level)}</div>`,
+        `<div class="r-grade" style="color:${v.color}">● ${v.grade} 级 · ${esc(v.level)} · 综合风险 ${v.riskScore} 分</div>`,
         `<div class="r-loc">${esc(locLine)}</div>`,
         asnLine ? `<div class="r-asn">${esc(asnLine)}</div>` : "",
         bodySections.join(""),
-        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · ${report.audit.okCount}/${report.audit.totalCount} · ${secSec}s</div>`,
+        `<div class="r-foot">节点检测 v${VERSION} · 数据可信度${esc(v.confidence.label)} · ${reusedSnapshot ? "复用快照" : `${secSec}s`}</div>`,
         `</div>`,
     ].join("");
 }

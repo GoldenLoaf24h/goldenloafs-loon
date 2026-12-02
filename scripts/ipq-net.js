@@ -1,5 +1,5 @@
 /**
- * IP 质量体检 Pro · 深度网络 / BGP / PeeringDB / RPKI / 稳定性 / 三网探针模块
+ * 节点检测 · 深度网络 / BGP / PeeringDB / RPKI / 稳定性 / 三网探针模块
  *
  * 服务于 Safari 网页工作台 API：bgp / stability / inbound / ping / mtr
  * - 自动复用核心快照缓存中的出口 IP（免重复探测）
@@ -7,12 +7,12 @@
  * - Globalping 三网（电信 AS4134 / 联通 AS4837 / 移动 AS9808）快轮询，显著压缩等待时间
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.1
+ * @Version: 1.1.2
  */
 
 "use strict";
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -67,7 +67,7 @@ async function main() {
         const out = await runStability(session.node);
         return respondJson(200, {
             ok: true, module: mod, title: TITLES[mod], version: VERSION, node: session.node,
-            durationMs: Date.now() - startedAt, html: out.html, text: out.text,
+            durationMs: Date.now() - startedAt, html: out.html, text: out.text, samples: out.samples,
         });
     }
 
@@ -221,6 +221,10 @@ async function runBgp(ip, session) {
 async function runStability(node) {
     const round1 = await Promise.all(STABILITY_TARGETS.map((t) => probe204(node, t)));
     const round2 = await Promise.all(STABILITY_TARGETS.map((t) => probe204(node, t)));
+    const samples = STABILITY_TARGETS.map((target, index) => ({
+        name: target.name,
+        ms: [round1[index], round2[index]].map((probe) => probe.ok ? probe.ms : null),
+    }));
 
     const rows = STABILITY_TARGETS.map((t, i) => {
         const samples = [round1[i], round2[i]];
@@ -242,9 +246,9 @@ async function runStability(node) {
     ].join("");
     const text = [
         `【HTTPS 稳定性】连通 ${totalOk}/6`,
-        ...rows.map((r) => `  - ${r.name}: ${r.okCount}/2 · ${r.avg !== null ? `${r.avg}ms (抖动 ${r.jitter !== null ? r.jitter : 0}ms)` : r.err}`),
+        ...rows.map((r) => `  - ${r.name}: ${r.okCount}/2 · ${r.avg === null ? r.err : `${r.avg}ms${r.jitter !== null ? ` (抖动 ${r.jitter}ms)` : ""}`}`),
     ].join("\n");
-    return { html, text };
+    return { html, text, samples };
 }
 
 function probe204(node, target) {

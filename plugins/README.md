@@ -4,14 +4,18 @@
 
 ## 插件列表
 
-### IP 质量体检 Pro（`IPQuality-Pro.lpx`）
+### 节点检测（`IPQuality-Pro.lpx`）
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/IPQuality-Pro.lpx)
 
-基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 深度重构的节点 IP 质量、AI/流媒体解锁、BGP/RPKI 与极速测速插件，内置 4 个原生快捷入口与 Safari 网页工作台（`http://myloon.test/ipquality`）。
+基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 深度重构的节点质量检测插件（保留原文件地址 `IPQuality-Pro.lpx` 兼容现有订阅），覆盖统一四维风险评级、实时黑名单、AI/流媒体解锁、BGP/RPKI 与极速测速。菜单仅保留「网页工作台」入口，原有检测功能与选项迁移到工作台内。
 
+- **网页工作台**采用固定日间配色，地球背景由深蓝灰过渡到白色。检测面板默认占屏幕高度的 70%，拖动上沿可向上展开或向下收起。地球在面板后自转，检测到估算坐标时转向出口。圆环弧长与分数同步增长，柱形与折线进入视野后播放。隐藏 IP 与复制报告位于面板底部。地球地形与海岸数据内置，动画遵循系统的减少动态效果设置。[Natural Earth 地形数据](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/)
+
+- **统一四维评判标准**：综合风险（0–100，越低越干净）由四个有界维度统一加权计算——IP 性质与归属（35%）、多库评分中位+均值平滑共识（30%）、去重风险特征（20%，合并代理/VPN、机房、滥用/机器人、Tor 四类不重复扣分）与实时黑名单（15%，超时标为“未检测”且不伪装为洁净）；原生弹窗切换「综合概览 ↔ 风险详情」在 30 秒内自动复用同节点快照，避免多出口池（如 Cloudflare Workers）下同节点评分大幅跳变。
+- **直观中文展示**：原生弹窗与网页端统一展示等级、综合风险分、数据可信度与直白中文风险结论（如“多家标记为代理”“无滥用记录”“全部洁净”），去除 `VPN(1/3)`、`4/4`、`10/13` 等抽象分数比值；入口地名精简展示避免截断。
 - **架构提速**：移除上游每次点击先从 GitHub 拉取 123 KB 远程脚本的开销；核心、媒体、测速、网络拆分为 5 个独立脚本（`scripts/ipq-*.js`），直接由 Loon 本地缓存执行。同会话下核心采集缓存 90 秒，Safari 网页端 7 个核心面板（`basic`、`types`、`scores`、`factors`、`dnsbl`、`egress`、`status`）共享一次采集，其余 6 面板缓存命中仅 ~1ms；媒体与地区一致性同样共享 90 秒缓存。
-- **多源交叉验证与准确度**：Phase 1 并发 5 路 IPv4（含 ipify / ident.me / AWS checkip 三路非 Cloudflare 探测，避免 CF Workers 节点回环失败）+ 1 路 IPv6 出口竞速，首个有效 IPv4 返回即触发 Phase 2 全并发采集，覆盖 IPinfo（带 `/json` 限流兜底）、ipquery、proxycheck、ip-api、ip968、IP2Location、Scamalytics、IPPure、Cloudflare Trace、RDAP RIR、StopForumSpam，以及经阿里国内 DoH（`223.5.5.5/resolve`）直连查询的 PTR 反解与 4 路实时 DNSBL（SpamCop / Barracuda / DroneBL / PSBL，不受海外 DoH 阻断或 `DNS-Guard.lpx` 影响）。综合 RIR 注册地与加权 GeoIP 共识鉴别原生/广播/Anycast IP，结合多库性质投票与 PTR 词法特征鉴别家宽/机房。
+- **多源交叉验证**：Phase 1 并发 5 路 IPv4（含 ipify / ident.me / AWS checkip 三路非 Cloudflare 探测，避免 CF Workers 节点回环失败）+ 1 路 IPv6 出口竞速，首个有效 IPv4 返回即触发 Phase 2 全并发采集，覆盖 IPinfo（带 `/json` 限流兜底）、ipquery、proxycheck、ip-api、ip968、IP2Location、Scamalytics、IPPure、Cloudflare Trace、RDAP RIR、StopForumSpam，以及经阿里国内 DoH（`223.5.5.5/resolve`）直连查询的 PTR 反解与 4 路实时 DNSBL（SpamCop / Barracuda / DroneBL / PSBL，不受海外 DoH 阻断或 `DNS-Guard.lpx` 影响）。
 - **入口 + 落地双端链路探测**：读取 Loon Build 411+ 原生 `$environment.params.nodeInfo`（节点地址、协议、端口、TLS），与 Phase 1 并行通过阿里 DoH（`223.6.6.6/resolve`）解析入口 IP 并识别归属，自动区分**直连节点、国内中转/专线、Cloudflare 优选入口与跨境链式转发**，零增加主流程耗时。
 - **AI、流媒体与网络模块**：以 4 路并发池探测 Claude、ChatGPT（Web+iOS）、Gemini、Grok、Google 过盾、Netflix（优先取 `X-Originating-URL` 响应头判定区服并区分全剧/自制）、YouTube Premium、Disney+、TikTok、Spotify、Reddit，优先调度 Gemini 并把 CF 节点传输受限转为明确中文提示；原生弹窗采用无白底、无 Flex、单行紧凑对齐的纯排版样式；BGP 模块复用核心缓存 ASN 并行查询 RIPEstat + PeeringDB + RPKI；测速模块采用 2.4s 硬预算自适应探测 Cloudflare 443 TTFB/抖动与上下行；支持 Globalping 三网（AS4134 / AS4837 / AS9808）入站路由、Ping 与 MTR。
 - **实测边界**：桌面 Node 模拟实测下，7 个核心网页面板合计约 **1.6s**（对比上游 6 核心面板实测 17.5s，耗时降至约 **9.3%**）；单次原生全景卡片受国内→海外物理 RTT 限制约 **1.6~1.9s**，单次测速约 **0.7~1.7s**。免费免密钥第三方库存在限流或字段差异，结论与 iPhone 实机 UI 展示需以客户端实际运行为准。

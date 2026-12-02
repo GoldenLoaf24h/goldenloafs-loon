@@ -1,5 +1,5 @@
 /**
- * IP 质量体检 Pro · 443 HTTPS 极速自适应测速模块
+ * 节点检测 · 443 HTTPS 极速自适应测速模块
  *
  * 采用 Cloudflare 443 边缘节点：
  * 1) 2 路并发 0-byte TTFB 与抖动探测
@@ -8,12 +8,12 @@
  * 总预算严格控制在 3.8s 内，避免阻塞或触发脚本超时。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.1
+ * @Version: 1.1.2
  */
 
 "use strict";
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const SESSION_KEY = "myloon.ipq.session";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOTAL_BUDGET_MS = 2400;
@@ -216,8 +216,6 @@ function byteLength(body) {
 }
 
 function renderSpeedHtml(m, down, up, totalMs) {
-    const dlBar = m.downloadMbps !== null ? Math.min(100, Math.round((m.downloadMbps / 200) * 100)) : 0;
-    const ulBar = m.uploadMbps !== null ? Math.min(100, Math.round((m.uploadMbps / 100) * 100)) : 0;
     const ttfbText = m.ttfbMinMs !== null
         ? `${m.ttfbMinMs} ms`
         : "失败";
@@ -237,8 +235,8 @@ function renderSpeedHtml(m, down, up, totalMs) {
 
     return [
         `<div class="ipq-grid3">`,
-        `<div class="ipq-kpi"><div class="ipq-kpi-l">下载速率</div><div class="ipq-kpi-v ipq-accent">${dlMain}</div><div class="ipq-bar"><i style="width:${dlBar}%;background:#0A84FF"></i></div><div class="ipq-kpi-s">${dlSub}</div></div>`,
-        `<div class="ipq-kpi"><div class="ipq-kpi-l">上传速率</div><div class="ipq-kpi-v ipq-good">${ulMain}</div><div class="ipq-bar"><i style="width:${ulBar}%;background:#30D158"></i></div><div class="ipq-kpi-s">${ulSub}</div></div>`,
+        `<div class="ipq-kpi"><div class="ipq-kpi-l">下载速率</div><div class="ipq-kpi-v ipq-accent">${dlMain}</div><div class="ipq-kpi-s">${dlSub}</div></div>`,
+        `<div class="ipq-kpi"><div class="ipq-kpi-l">上传速率</div><div class="ipq-kpi-v ipq-good">${ulMain}</div><div class="ipq-kpi-s">${ulSub}</div></div>`,
         `<div class="ipq-kpi"><div class="ipq-kpi-l">首包延迟 TTFB</div><div class="ipq-kpi-v">${ttfbText}</div><div class="ipq-kpi-s">${ttfbSub}</div></div>`,
         `</div>`,
         `<div class="ipq-note">基于 Cloudflare 443 单流自适应采样（总耗时 ${totalMs} ms），反映单连接突发吞吐能力。</div>`,
