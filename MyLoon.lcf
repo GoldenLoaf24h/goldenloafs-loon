@@ -224,7 +224,7 @@ https://loon.103516.xyz/Plugin/Script-Hub.lpx, policy=时延优选, tag=Script-H
 https://kelee.one/Tool/Loon/Lpx/Sub-Store.lpx, policy=时延优选, tag=Sub-Store, enabled=true
 https://kelee.one/Tool/Loon/Lpx/BoxJs.lpx, policy=DIRECT, enabled=true
 https://raw.githubusercontent.com/MaYIHEI/patch/refs/heads/main/scripting/loon-panel/loon/loon-panel.lpx, tag=loon-panel, enabled=true
-https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/ipquality-web-test/ipquality-web-test.lpx?v=poc12, enabled=true
+https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/IPQuality-Pro.lpx, img-url=https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/ipquality-pro.png, enabled=true
 https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/loon/nodecheck/nodecheck.lpx, img-url=https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/liuliang.png, enabled=true
 https://raw.githubusercontent.com/Zerolost/scripting-script/main/ModuleDock/Scriptable2Scripting.plugin, enabled=true
 

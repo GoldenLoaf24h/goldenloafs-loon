@@ -4,6 +4,17 @@
 
 ## 插件列表
 
+### IP 质量体检 Pro（`IPQuality-Pro.lpx`）
+
+[Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/IPQuality-Pro.lpx)
+
+基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 深度重构的节点 IP 质量、AI/流媒体解锁、BGP/RPKI 与极速测速插件，内置 4 个原生快捷入口与 Safari 网页工作台（`http://myloon.test/ipquality`）。
+
+- **架构提速**：移除上游每次点击先从 GitHub 拉取 123 KB 远程脚本的开销；核心、媒体、测速、网络拆分为 5 个独立脚本（`scripts/ipq-*.js`），直接由 Loon 本地缓存执行。同会话下核心采集缓存 90 秒，Safari 网页端 7 个核心面板（`basic`、`types`、`scores`、`factors`、`dnsbl`、`egress`、`status`）共享一次采集，其余 6 面板缓存命中仅 ~1ms；媒体与地区一致性同样共享 90 秒缓存。
+- **多源交叉验证与准确度**：Phase 1 并发 3 路 IPv4 + 1 路 IPv6 出口竞速（兼查出口分流），首个有效 IPv4 返回即触发 Phase 2 全并发采集，覆盖 IPinfo、ipquery、proxycheck、ip-api、ip968、IP2Location、Scamalytics、IPPure、Cloudflare Trace、RDAP RIR、DoH PTR、StopForumSpam 与 4 路实时 DoH DNSBL（SpamCop / Barracuda / DroneBL / PSBL，自动过滤公共解析器策略码 `127.255.255.*`）。综合 RIR 注册地与加权 GeoIP 共识鉴别原生/广播/Anycast IP，结合多库性质投票与 PTR 词法特征鉴别家宽/机房。
+- **AI、流媒体与网络模块**：全并发探测 Claude、ChatGPT（Web+iOS）、Gemini、Grok、Google 过盾、Netflix（全剧/自制分级）、YouTube Premium、Disney+、TikTok、Spotify、Reddit；BGP 模块复用核心缓存 ASN 并行查询 RIPEstat + PeeringDB + RPKI；测速模块采用 2.4s 硬预算自适应探测 Cloudflare 443 TTFB/抖动与上下行；支持 Globalping 三网（AS4134 / AS4837 / AS9808）入站路由、Ping 与 MTR。
+- **实测边界**：桌面 Node 模拟实测下，7 个核心网页面板合计约 **1.6s**（对比上游 6 核心面板实测 17.5s，耗时降至约 **9.3%**）；单次原生全景卡片受国内→海外物理 RTT 限制约 **1.6~1.9s**，单次测速约 **0.7~1.7s**。免费免密钥第三方库存在限流或字段差异，结论与 iPhone 实机 UI 展示需以客户端实际运行为准。
+
 ### 银行直连兼容（`Bank-Direct.lpx`）
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/Bank-Direct.lpx)

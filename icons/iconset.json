@@ -20,6 +20,10 @@
     {
       "name": "银行直连兼容.png",
       "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/bank-direct.png"
+    },
+    {
+      "name": "IP 质量体检 Pro.png",
+      "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/ipquality-pro.png"
     }
   ],
   "description": "GoldenLoaf 的 Loon 自定义策略组图标集"

@@ -5,8 +5,8 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 ## 文件
 
 - [`MyLoon.lcf`](MyLoon.lcf)：公开、脱敏版 Loon 主配置。
-- [`plugins/`](plugins/)：DNS 防绕行、银行直连兼容、GitHub 镜像加速、本地回环和支付宝 U 净。
-- [`scripts/`](scripts/)：自研插件配套脚本（含 `github-mirror.js`）。
+- [`plugins/`](plugins/)：IP 质量体检 Pro、DNS 防绕行、银行直连兼容、GitHub 镜像加速、本地回环、支付宝 U 净与 Google One 订阅切换。
+- [`scripts/`](scripts/)：自研插件配套脚本（含 `ipq-*.js` 与 `github-mirror.js`）。
 - [`rules/`](rules/)：Loon 独立分流规则订阅（含 `SiriAI.list`、服务补充规则等）。
 - [`icons/`](icons/)：Loon 策略组自定义图标。
 
