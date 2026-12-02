@@ -5,12 +5,12 @@
  * http://myloon.test/ipquality 网页端报告。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.0.0
+ * @Version: 1.1.0
  */
 
 "use strict";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -20,6 +20,13 @@ const envParams = typeof $environment !== "undefined" && $environment && $enviro
     ? $environment.params
     : {};
 const nodeName = String(envParams.node || "").trim();
+const rawNodeInfo = envParams.nodeInfo && typeof envParams.nodeInfo === "object" ? envParams.nodeInfo : null;
+const nodeInfo = rawNodeInfo ? {
+    address: String(rawNodeInfo.address || "").trim(),
+    port: rawNodeInfo.port ? Number(rawNodeInfo.port) : 0,
+    type: String(rawNodeInfo.type || "").trim(),
+    tls: rawNodeInfo.tls ? 1 : 0,
+} : null;
 
 if (!nodeName) {
     $done({
@@ -31,6 +38,7 @@ if (!nodeName) {
     const session = {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
         node: nodeName,
+        nodeInfo,
         createdAt: Date.now(),
         version: VERSION,
     };

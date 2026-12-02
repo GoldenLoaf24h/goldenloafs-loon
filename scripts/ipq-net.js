@@ -7,12 +7,12 @@
  * - Globalping 三网（电信 AS4134 / 联通 AS4837 / 移动 AS9808）快轮询，显著压缩等待时间
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.0.0
+ * @Version: 1.1.0
  */
 
 "use strict";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const SESSION_TTL_MS = 30 * 60 * 1000;
