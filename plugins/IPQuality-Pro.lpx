@@ -10,9 +10,12 @@
 #!type = normal
 
 [Script]
-generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=11") with tag="节点检测 · 网页工作台", img_url="safari.system", timeout=8
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=9", "quick-overview") with tag="节点检测 · 综合概览", img_url="network.system", timeout=15
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=9", "quick-risk") with tag="节点检测 · 风险详情", img_url="shield.lefthalf.filled.system", timeout=15
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-media.js?v=9", "quick-media") with tag="节点检测 · AI 与流媒体", img_url="play.tv.fill.system", timeout=18
+generic then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=12") with tag="节点检测 · 网页工作台", img_url="safari.system", timeout=8
 
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=11") with tag="节点检测接口 · 网页工作台", timeout=8
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-launch.js?v=12") with tag="节点检测接口 · 网页工作台", timeout=8
 
 request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/basic(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=9", "basic") with tag="节点检测接口 · 基础与共识", timeout=15
 request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/types(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-core.js?v=9", "types") with tag="节点检测接口 · 家宽鉴别", timeout=15

@@ -8,7 +8,7 @@
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/IPQuality-Pro.lpx)
 
-基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 深度重构的节点质量检测插件（保留原文件地址 `IPQuality-Pro.lpx` 兼容现有订阅），覆盖统一四维风险评级、实时黑名单、AI/流媒体解锁、BGP/RPKI 与极速测速。菜单仅保留「网页工作台」入口，原有检测功能与选项迁移到工作台内。
+基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 重构的节点质量检测插件。Loon 节点菜单提供「综合概览」「风险详情」「AI 与流媒体」三个原生检测选项，以及「网页工作台」入口。现有订阅地址为 `IPQuality-Pro.lpx`。
 
 - **网页工作台**采用固定日间配色，地球背景由深蓝灰过渡到白色。检测面板默认占屏幕高度的 70%，拖动上沿可向上展开或向下收起。地球在面板后自转，检测到估算坐标时转向出口。圆环弧长与分数同步增长，柱形与折线进入视野后播放。隐藏 IP 与复制报告位于面板底部。地球地形与海岸数据内置，动画遵循系统的减少动态效果设置。[Natural Earth 地形数据](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/)
 

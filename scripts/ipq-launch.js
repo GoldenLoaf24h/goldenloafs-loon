@@ -5,12 +5,12 @@
  * Safari 访问本地工作台地址时，由同一脚本响应页面。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.8
+ * @Version: 1.1.9
  */
 
 "use strict";
 
-const VERSION = "1.1.8";
+const VERSION = "1.1.9";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -618,21 +618,54 @@ function createGlobe(canvas, motion) {
         if (drag || !event.isPrimary || event.button !== 0) return;
         cancelAnimationFrame(frame);
         focusing = false;
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now(), pitch: 0, yaw: 0 };
         canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
         if (!drag || drag.id !== event.pointerId) return;
-        lat = Math.max(-75, Math.min(75, lat + (event.clientY - drag.y) * .38));
-        lon = wrap(lon - (event.clientX - drag.x) * .45);
+        const now = performance.now();
+        const dt = Math.max(8, now - drag.time);
+        const pitch = (event.clientY - drag.y) * .38;
+        const yaw = (drag.x - event.clientX) * .45;
+        drag.pitch = drag.pitch * .3 + pitch / dt * .7;
+        drag.yaw = drag.yaw * .3 + yaw / dt * .7;
+        drag.time = now;
+        lat = Math.max(-75, Math.min(75, lat + pitch));
+        lon = wrap(lon + yaw);
         drag.x = event.clientX;
         drag.y = event.clientY;
         draw();
     });
-    canvas.addEventListener("lostpointercapture", () => {
+    canvas.addEventListener("lostpointercapture", (event) => {
+        if (!drag || drag.id !== event.pointerId) return;
+        const { pitch, yaw, time } = drag;
         drag = null;
         resumeAt = performance.now() + 1200;
+        if (motion.matches || performance.now() - time > 95) return;
+        glideTo(lat + Math.max(-22, Math.min(22, pitch * 105)),
+            lon + Math.max(-32, Math.min(32, yaw * 105)), 470, 1200);
     });
+    function glideTo(targetLat, targetLon, duration, pause) {
+        const fromLat = lat;
+        const fromLon = lon;
+        const deltaLat = Math.max(-75, Math.min(75, targetLat)) - fromLat;
+        const deltaLon = wrap(targetLon - fromLon);
+        const start = performance.now();
+        focusing = true;
+        function rotate(now) {
+            const t = motion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / duration));
+            const eased = 1 - (1 - t) ** 3;
+            lat = fromLat + deltaLat * eased;
+            lon = wrap(fromLon + deltaLon * eased);
+            draw();
+            if (t < 1) frame = requestAnimationFrame(rotate);
+            else {
+                focusing = false;
+                resumeAt = now + pause;
+            }
+        }
+        frame = requestAnimationFrame(rotate);
+    }
     return (summary) => {
         const latitude = summary && summary.latitude;
         const longitude = summary && summary.longitude;
@@ -644,30 +677,13 @@ function createGlobe(canvas, motion) {
             return;
         }
         marker = unitVector(latitude, longitude);
-        const fromLat = lat;
-        const fromLon = lon;
         const toLat = Math.max(-75, Math.min(75, latitude - 10));
-        const deltaLon = wrap(longitude - 18 - fromLon);
         if (motion.matches || drag) {
-            if (!drag) { lat = toLat; lon = wrap(fromLon + deltaLon); }
+            if (!drag) { lat = toLat; lon = wrap(longitude - 18); }
             draw();
             return;
         }
-        const start = performance.now();
-        focusing = true;
-        function rotate(now) {
-            const t = Math.min(1, (now - start) / 1050);
-            const eased = (1 - (1 - t) ** 4);
-            lat = fromLat + (toLat - fromLat) * eased;
-            lon = wrap(fromLon + deltaLon * eased);
-            draw();
-            if (t < 1) frame = requestAnimationFrame(rotate);
-            else {
-                focusing = false;
-                resumeAt = now + 3600;
-            }
-        }
-        frame = requestAnimationFrame(rotate);
+        glideTo(toLat, longitude - 18, 1050, 3600);
     };
 }
 
@@ -686,9 +702,6 @@ function bindSheet(sheet, grab, scroller, motion) {
         y = position;
         sheet.style.setProperty("--sheet-y", y + "px");
     };
-    const sizeContent = (top) => {
-        scroller.style.height = Math.max(0, viewport.clientHeight - top - grab.offsetHeight - options.offsetHeight - 1) + "px";
-    };
     function settle(next, speed = 0, animate = true) {
         cancelAnimationFrame(frame);
         index = next;
@@ -697,9 +710,7 @@ function bindSheet(sheet, grab, scroller, motion) {
         grab.setAttribute("aria-expanded", next !== 2);
         announcement.textContent = next === 0 ? "恢复默认高度" : "展开面板";
         scroller.inert = next === 2;
-        options.hidden = next === 2;
-        sizeContent(target);
-        if (next === 2) scroller.scrollTop = 0;
+        options.inert = next === 2;
         if (!animate || motion.matches || Math.abs(y - target) < .5) {
             step(target);
             return;
@@ -708,6 +719,7 @@ function bindSheet(sheet, grab, scroller, motion) {
         const started = performance.now();
         let last = started;
         function spring(now) {
+            if (motion.matches) { step(target); return; }
             const dt = Math.min(.024, Math.max(.001, (now - last) / 1000));
             last = now;
             velocity += ((target - y) * 315 - velocity * 32) * dt;
@@ -722,14 +734,15 @@ function bindSheet(sheet, grab, scroller, motion) {
         const topInset = Number.parseFloat(getComputedStyle(viewport).paddingTop) || 0;
         const expanded = Math.min(Math.max(20, Math.ceil(topInset + 10)), Math.round(h * .22));
         const peek = Math.max(expanded, h - 124);
-        stops = [expanded, Math.max(expanded, Math.min(peek, Math.round(h * .30))), peek];
+        const next = [expanded, Math.max(expanded, Math.min(peek, Math.round(h * .30))), peek];
+        if (next.every((stop, i) => stop === stops[i])) return;
+        stops = next;
         if (!drag) settle(index, 0, false);
     };
     if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(viewport);
     else addEventListener("resize", resize);
     resize();
     // The grabber owns this gesture, so scrolling and simulated mouse clicks stay out of it.
-    grab.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
     grab.addEventListener("pointerdown", (event) => {
         if (drag || !event.isPrimary || event.button !== 0) return;
         cancelAnimationFrame(frame);
@@ -746,23 +759,14 @@ function bindSheet(sheet, grab, scroller, motion) {
         drag.speed = .38 * drag.speed + .62 * ((event.clientY - drag.lastY) / Math.max(8, now - drag.time));
         drag.lastY = event.clientY;
         drag.time = now;
-        if (!suppressClick && Math.abs(event.clientY - drag.initial) > 5) {
-            suppressClick = true;
-            sizeContent(stops[0]);
-        }
+        if (Math.abs(event.clientY - drag.initial) > 5) suppressClick = true;
         step(boundary + overshoot * .28 / (1 + Math.abs(overshoot) / 100));
     });
     grab.addEventListener("pointerup", (event) => {
         if (!drag || drag.id !== event.pointerId) return;
         const speed = performance.now() - drag.time > 95 ? 0 : Math.max(-2.5, Math.min(2.5, drag.speed));
         drag = null;
-        if (!suppressClick) {
-            if (event.pointerType === "touch") {
-                suppressClick = true;
-                settle(index === 1 ? 0 : 1);
-            }
-            return;
-        }
+        if (!suppressClick) return;
         const projected = y + speed * 150;
         const next = stops.reduce((nearest, pos, i) => Math.abs(pos - projected) < Math.abs(stops[nearest] - projected) ? i : nearest, index);
         settle(next, speed);
@@ -774,7 +778,10 @@ function bindSheet(sheet, grab, scroller, motion) {
         settle(index);
     });
     grab.addEventListener("click", (event) => {
-        if (event.detail && suppressClick) return;
+        if (event.detail && suppressClick) {
+            suppressClick = false;
+            return;
+        }
         settle(index === 1 ? 0 : 1);
     });
     grab.addEventListener("keydown", (event) => {
@@ -797,10 +804,12 @@ function workbench() {
     const fast = core.filter((id) => id !== "status");
     const presets = { fast, ai: ["basic", "media", "regions"], full: modules.map((item) => item.id).filter((id) => id !== "inbound" && id !== "mtr") };
     const byId = (id) => document.getElementById(id);
+    const workspace = byId("results");
+    const scroller = byId("sheet-scroll");
     const runId = new URLSearchParams(location.search).get("run") || "";
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const setGlobeLocation = createGlobe(byId("globe"), motion);
-    const ensureSheetVisible = bindSheet(byId("sheet"), byId("sheet-grab"), byId("sheet-scroll"), motion);
+    const ensureSheetVisible = bindSheet(byId("sheet"), byId("sheet-grab"), scroller, motion);
     const report = new Map();
     const cards = new Map();
     const tabs = new Map();
@@ -812,21 +821,26 @@ function workbench() {
     let lastRun = [];
     let sessionError = "";
     let ringFrame = 0;
+    let shownQuality = 0;
+    let categoryAnimation;
     let copyTimer = 0;
     let paintChart = null;
     byId("location-focus").onclick = () => setGlobeLocation(currentSummary);
-    const reveal = (target) => {
-        target.classList.add(target.classList.contains("result-body") ? "result-in" : "graph-in");
-        if (paintChart) paintChart();
+    const reveal = (target, visible = true) => {
+        target.classList.toggle(target.classList.contains("result-body") ? "result-in" : "graph-in", visible);
+        if (target.classList.contains("latency-chart") && paintChart) paintChart();
     };
     const resultsObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
         for (const entry of entries) {
-            const minimum = entry.target.classList.contains("result-body") ? .02 : .28;
-            if (!entry.isIntersecting || entry.intersectionRatio < minimum) continue;
-            resultsObserver.unobserve(entry.target);
-            reveal(entry.target);
+            const body = entry.target.classList.contains("result-body");
+            const visible = entry.isIntersecting && entry.intersectionRatio >= (body ? .01 : .2);
+            if (body) {
+                if (!visible) continue;
+                resultsObserver.unobserve(entry.target);
+            }
+            reveal(entry.target, visible);
         }
-    }, { root: byId("sheet-scroll"), threshold: [.02, .28] }) : null;
+    }, { root: scroller, threshold: [.01, .2] }) : null;
 
     function readPref(key, fallback) {
         try { return localStorage.getItem(key) ?? fallback; }
@@ -856,7 +870,7 @@ function workbench() {
         const tab = element("button", "tab", group.name);
         tab.type = "button";
         tab.setAttribute("aria-controls", "results");
-        tab.onclick = () => showCategory(group.id);
+        tab.onclick = () => showCategory(group.id, true);
         byId("tabs").append(tab);
         tabs.set(group.id, tab);
 
@@ -878,10 +892,22 @@ function workbench() {
         byId("choices").append(fieldset);
     }
 
+    function setDisclosure(id, open) {
+        const toggle = byId(id + "-toggle");
+        toggle.setAttribute("aria-expanded", open);
+        byId(id).dataset.open = open;
+        byId(toggle.getAttribute("aria-controls")).inert = !open;
+    }
+
+    for (const id of ["setup", "modules"]) {
+        const toggle = byId(id + "-toggle");
+        toggle.onclick = () => setDisclosure(id, toggle.getAttribute("aria-expanded") !== "true");
+    }
+
     for (const button of document.querySelectorAll("[data-preset]")) {
         button.onclick = () => {
             selected = new Set(presets[button.dataset.preset]);
-            byId("modules").open = false;
+            setDisclosure("modules", false);
             showCategory(button.dataset.preset === "ai" ? "services" : "overview");
             updateSelection();
             run(false);
@@ -906,17 +932,55 @@ function workbench() {
         byId("run-category").disabled = running || !runId || Boolean(sessionError);
     }
 
-    function showCategory(id) {
-        active = id;
+    function renderCategory(id) {
         const group = categories.find((entry) => entry.id === id);
-        for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", key === id);
-        byId("results").dataset.category = id;
+        workspace.dataset.category = id;
         byId("category-title").textContent = group.title;
         byId("run-category").textContent = `仅检测${group.name}`;
         for (const { root, item } of cards.values()) root.hidden = item.group !== id;
         byId("empty").hidden = group.modules.some(([moduleId]) => cards.has(moduleId));
         byId("empty-message").textContent = sessionError || (runId ? "本次没有选择此分类的模块。" : "请从 Loon 的节点菜单打开网页工作台。");
         if (id === "network" && paintChart) requestAnimationFrame(() => paintChart && paintChart());
+    }
+
+    function animateWorkspace(from, to, duration) {
+        return workspace.animate([from, to], {
+            duration, fill: "both", easing: "cubic-bezier(.22,1,.36,1)",
+        });
+    }
+
+    async function showCategory(id, animate = false) {
+        if (animate && id === active) return;
+        active = id;
+        const position = categories.findIndex((group) => group.id === id);
+        for (const [key, tab] of tabs) tab.setAttribute("aria-pressed", key === id);
+        byId("tabs").style.setProperty("--tab-index", position);
+        const style = getComputedStyle(workspace);
+        const start = { opacity: style.opacity, transform: style.transform };
+        if (categoryAnimation) categoryAnimation.cancel();
+        if (!animate || motion.matches || typeof workspace.animate !== "function") {
+            workspace.inert = false;
+            renderCategory(id);
+            return;
+        }
+        const previous = categories.findIndex((group) => group.id === workspace.dataset.category);
+        const direction = Math.sign(position - previous);
+        const resting = { opacity: 1, transform: "translateX(0)" };
+        if (direction) {
+            workspace.inert = true;
+            const exit = categoryAnimation = animateWorkspace(start,
+                { opacity: 0, transform: `translateX(${-direction * 10}px)` }, 145);
+            try { await exit.finished; } catch (_) { return; }
+            if (categoryAnimation !== exit) return;
+            scroller.scrollTop = Math.min(scroller.scrollTop, byId("hero").offsetHeight);
+            renderCategory(id);
+            exit.cancel();
+        }
+        workspace.inert = false;
+        const enter = categoryAnimation = animateWorkspace(direction
+            ? { opacity: 0, transform: `translateX(${direction * 14}px)` } : start, resting, 270);
+        try { await enter.finished; } catch (_) { return; }
+        enter.cancel();
     }
 
     byId("run").onclick = () => run(true);
@@ -978,13 +1042,15 @@ function workbench() {
         const ring = byId("ring");
         const progress = byId("ring-progress");
         const score = byId("quality");
+        // Purity is the inverse of risk. The color bands follow the B and A thresholds.
         const spectrum = [
-            [0, [44, 156, 105]],
-            [20, [90, 203, 154]],
-            [40, [201, 208, 92]],
-            [60, [236, 176, 77]],
-            [80, [230, 127, 99]],
-            [100, [207, 82, 101]],
+            [0, [174, 49, 72]],
+            [48, [204, 75, 87]],
+            [58, [187, 113, 19]],
+            [68, [159, 124, 32]],
+            [72, [41, 143, 84]],
+            [85, [31, 148, 97]],
+            [100, [19, 124, 92]],
         ];
         const spectrumColor = (value) => {
             const point = Math.max(0, Math.min(100, value));
@@ -998,25 +1064,28 @@ function workbench() {
         };
         cancelAnimationFrame(ringFrame);
         ring.setAttribute("aria-label", hasScore ? `质量分数 ${quality}` : "质量分数待测量");
-        const renderScore = (value) => {
-            ring.style.setProperty("--sweep", value + "%");
-            ring.style.setProperty("--score-color", spectrumColor(value));
+        const renderScore = (value, showNumber) => {
+            shownQuality = value;
+            ring.style.setProperty("--score-color", showNumber ? spectrumColor(value) : "var(--quiet)");
             progress.style.strokeDashoffset = String(100 - value);
-            score.textContent = hasScore ? Math.floor(value + .00001) : "—";
+            const text = showNumber ? String(Math.round(value)) : "—";
+            if (score.textContent !== text) score.textContent = text;
         };
-        renderScore(quality && !motion.matches ? 0 : quality);
-        if (quality && !motion.matches) {
-            const start = performance.now();
-            ring.dataset.drawing = "";
-            const draw = (now) => {
-                const elapsed = motion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 1120));
-                const eased = elapsed * elapsed * (3 - 2 * elapsed);
-                renderScore(quality * eased);
-                if (elapsed < 1) ringFrame = requestAnimationFrame(draw);
-                else ring.removeAttribute("data-drawing");
-            };
-            ringFrame = requestAnimationFrame(draw);
-        } else ring.removeAttribute("data-drawing");
+        const from = shownQuality;
+        if (from === quality || motion.matches) {
+            renderScore(quality, hasScore);
+            return;
+        }
+        const start = performance.now();
+        const duration = quality < from ? 520 : 1040;
+        const draw = (now) => {
+            const t = motion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / duration));
+            const eased = t * t * (3 - 2 * t);
+            renderScore(from + (quality - from) * eased, hasScore || t < 1);
+            if (t < 1) ringFrame = requestAnimationFrame(draw);
+        };
+        renderScore(from, true);
+        ringFrame = requestAnimationFrame(draw);
     }
 
     function createCard(item) {
@@ -1054,6 +1123,7 @@ function workbench() {
         timing.textContent = response.ok
             ? [response.cacheHit ? "缓存" : "", Number.isFinite(response.durationMs) ? `${response.durationMs} ms` : ""].filter(Boolean).join(" · ")
             : "未完成";
+        const placeholder = body.firstElementChild;
         body.replaceChildren();
         if (!response.ok) {
             body.append(element("div", "ipq-warn", response.error || "模块未返回结果。"));
@@ -1068,6 +1138,12 @@ function workbench() {
         detail.innerHTML = response.html || "";
         body.append(detail);
         body.classList.add("has-result");
+        if (placeholder && body.offsetWidth && !motion.matches && typeof body.animate === "function") {
+            placeholder.classList.add("skeleton-exit");
+            body.append(placeholder);
+            const exit = placeholder.animate([{ opacity: .8 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
+            exit.onfinish = () => placeholder.remove();
+        }
         for (const target of [body, ...body.querySelectorAll(".throughput-track, .latency-chart, .ipq-bar")]) {
             if (resultsObserver && !motion.matches) resultsObserver.observe(target);
             else reveal(target);
@@ -1084,6 +1160,14 @@ function workbench() {
         const masked = byId("mask").checked;
         running = true;
         updateSelection();
+        if (report.size && !masked && !motion.matches && typeof workspace.animate === "function") {
+            if (categoryAnimation) categoryAnimation.cancel();
+            const exit = categoryAnimation = animateWorkspace(
+                { opacity: 1, transform: "translateY(0)" },
+                { opacity: 0, transform: "translateY(5px)" }, 140);
+            try { await exit.finished; } catch (_) { /* A category selection can interrupt the fade. */ }
+            exit.cancel();
+        }
         report.clear();
         if (resultsObserver) resultsObserver.disconnect();
         cards.clear();
@@ -1132,7 +1216,7 @@ function workbench() {
             byId("progress-detail").textContent = `完成 ${completed} 项${completed < list.length ? ` · 未完成 ${list.length - completed} 项` : ""} · ${((performance.now() - started) / 1000).toFixed(1)} 秒`;
             byId("announcement").textContent = sessionError || "";
             updateSelection();
-            showCategory(active);
+            if (sessionError) byId("empty-message").textContent = sessionError;
         }
     }
 
@@ -1188,13 +1272,17 @@ function workbench() {
         });
         chart.append(canvas, legend, element("p", "chart-note", "圆点为实测样本。连接线仅连接同一服务的两轮成功样本。"));
         let widthDrawn = 0;
+        let targetDrawn = -1;
+        let fractionDrawn = 0;
         let frame = 0;
         paintChart = () => {
             const width = canvas.clientWidth;
-            if (!canvas.isConnected || !canvas.classList.contains("graph-in") || !width || width === widthDrawn) return;
+            const target = canvas.classList.contains("graph-in") ? 1 : 0;
+            if (!canvas.isConnected || !width || (target === targetDrawn && width === widthDrawn && !motion.matches)) return;
             cancelAnimationFrame(frame);
-            const animate = !widthDrawn && !motion.matches;
+            const from = fractionDrawn;
             widthDrawn = width;
+            targetDrawn = target;
             const height = canvas.clientHeight;
             const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
             canvas.width = width * pixelRatio;
@@ -1210,8 +1298,9 @@ function workbench() {
             const started = performance.now();
             const draw = (now) => {
                 if (!canvas.isConnected) return;
-                const elapsed = animate ? Math.min(1, Math.max(0, (now - started) / 650)) : 1;
-                const fraction = elapsed * elapsed * (3 - 2 * elapsed);
+                const elapsed = motion.matches || from === target ? 1 : Math.min(1, Math.max(0, (now - started) / (target ? 650 : 270)));
+                const fraction = from + (target - from) * elapsed * elapsed * (3 - 2 * elapsed);
+                fractionDrawn = fraction;
                 ctx.clearRect(0, 0, width, height);
                 ctx.font = "12px system-ui";
                 ctx.fillStyle = theme.getPropertyValue("--sub");
@@ -1239,14 +1328,14 @@ function workbench() {
                         ctx.stroke();
                     }
                     row.ms.slice(0, 2).forEach((value, point) => {
-                        if (!Number.isFinite(value) || (point === 1 && fraction < 1)) return;
+                        if (!Number.isFinite(value) || fraction <= 0 || (point === 1 && fraction < 1)) return;
                         ctx.beginPath();
                         ctx.fillStyle = shade;
                         ctx.arc(xs[point], y(value), 4, 0, 2 * Math.PI);
                         ctx.fill();
                     });
                 });
-                if (fraction < 1) frame = requestAnimationFrame(draw);
+                if (elapsed < 1) frame = requestAnimationFrame(draw);
             };
             draw(started);
         };
@@ -1317,9 +1406,7 @@ h1,h2,h3,p,figure,dl,dd,ul { margin:0; }
 input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--accent); flex:none; }
 .button.primary { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
 .button,.preset,.tab { transition:transform var(--duration-quick) var(--ease-smooth-out),opacity var(--duration-quick); }
-@media(pointer:fine) {
-    .button:active:not(:disabled),.preset:active:not(:disabled),.tab:active { transform:scale(.97); }
-}
+.button:active:not(:disabled),.preset:active:not(:disabled) { transform:scale(.97); }
 .scene {
     position:absolute; top:max(5px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
     margin:0; width:min(100%,560px); height:min(44vh,420px); height:min(44dvh,420px);
@@ -1339,7 +1426,8 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .location span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sheet {
     position:absolute; z-index:2; top:0; left:50%; transform:translate3d(-50%,var(--sheet-y,30vh),0);
-    width:min(calc(100% - 16px),580px); height:100%; border-radius:27px 27px 0 0; overflow:hidden;
+    width:min(calc(100% - 16px),580px); height:calc(100% - var(--sheet-y,30vh)); border-radius:27px 27px 0 0; overflow:hidden;
+    display:flex; flex-direction:column;
     border:1px solid #ffffffdb;
     background:linear-gradient(178deg,#f6f9ffed 0,#fffffffa 105px,#fff 250px);
     -webkit-backdrop-filter:blur(24px) saturate(1.22); backdrop-filter:blur(24px) saturate(1.22);
@@ -1351,30 +1439,39 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
         0 18px 52px -13px #29395451;
 }
 .sheet-grab {
-    position:relative; display:grid; place-items:center; width:100%; height:40px; padding:0; border:0;
+    position:relative; display:grid; place-items:center; flex:none; width:100%; height:40px; padding:0; border:0;
     background:transparent; color:var(--sub); touch-action:none; cursor:grab;
 }
 .sheet-grab:active { cursor:grabbing; }
 .sheet-grab:focus-visible { outline-offset:-4px; }
-.grip { display:block; width:36px; height:4px; border-radius:5px; background:var(--switch-off); }
+.grip { display:block; width:36px; height:4px; border-radius:5px; background:var(--switch-off); transition:transform var(--duration-fast) var(--ease-smooth-out); }
+.sheet-grab:active .grip { transform:scaleX(1.16); }
 .sheet-action { position:absolute; right:17px; top:0; line-height:40px; font-size:11px; font-weight:680; color:var(--quiet); }
 .sheet-action::after {
     content:""; display:inline-block; width:5px; height:5px; margin-left:5px; border:solid currentColor;
     border-width:1px 1px 0 0; transform:translateY(1px) rotate(-45deg);
+    transition:transform var(--duration-fast) var(--ease-smooth-out);
 }
 .sheet[data-position=expanded] .sheet-action::after { transform:translateY(-2px) rotate(135deg); }
-.sheet-scroll { height:calc(70dvh - 101px); overflow-y:auto; overscroll-behavior:contain; padding:0 17px 10px; scrollbar-width:thin; }
+.sheet-scroll {
+    flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:0 17px 10px; scrollbar-width:thin;
+    transition:opacity var(--duration-fast) var(--ease-smooth-out);
+}
 .sheet[data-position=peek] .sheet-scroll { overflow:hidden; }
 .sheet-options {
-    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:center;
+    flex:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:center;
     background:var(--footer); border-top:1px solid var(--line);
     padding:8px 17px max(8px,env(safe-area-inset-bottom));
+    transition:opacity var(--duration-fast) var(--ease-smooth-out),transform var(--duration-fast) var(--ease-smooth-out);
 }
+.sheet[data-position=peek] .sheet-scroll,.sheet[data-position=peek] .sheet-options { opacity:0; pointer-events:none; }
+.sheet[data-position=peek] .sheet-options { transform:translateY(8px); }
 .sheet-options .privacy { justify-content:space-between; gap:5px; }
 .sheet-options .button { gap:7px; color:var(--accent); background:var(--accent-soft); border-color:transparent; }
 .privacy input {
     appearance:none; -webkit-appearance:none; position:relative; width:34px; height:20px; border:0;
     border-radius:15px; background:var(--switch-off); box-shadow:inset 0 1px 2px #10233c30; cursor:pointer;
+    transition:background-color var(--duration-fast) var(--ease-smooth-out);
 }
 .privacy input:checked { background:var(--switch-on); }
 .privacy input::after {
@@ -1399,6 +1496,7 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .status {
     display:inline-flex; gap:5px; align-items:center; flex:none; color:var(--quiet); background:var(--panel); border-radius:7px;
     padding:4px 6px; font-size:10px; font-weight:720; white-space:nowrap;
+    transition:color var(--duration-fast),background-color var(--duration-fast);
 }
 .status::before { content:""; width:5px; height:5px; border-radius:50%; background:currentColor; }
 .status[data-state=running] { color:var(--warn); background:var(--warn-bg); }
@@ -1438,10 +1536,8 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .hero-stats>div { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:1px 8px; }
 .hero-stats dt { display:flex; align-items:center; gap:6px; min-width:max-content; color:var(--sub); font-size:11px; }
 .hero-stats dd { font-size:12px; font-weight:750; color:var(--ink); font-variant-numeric:tabular-nums; }
-.hero[data-scored] .hero-stats dd { animation:arrive 520ms var(--ease-smooth-out) both; }
-.hero[data-scored] .hero-stats>div:nth-child(2) dd { animation-delay:45ms; }
-.hero[data-scored] .hero-stats>div:nth-child(3) dd { animation-delay:90ms; }
-.hero[data-scored] .hero-stats>div:nth-child(4) dd { animation-delay:135ms; }
+.hero-stats dd { opacity:.65; transform:translateY(3px); transition:opacity var(--duration-fast),transform var(--duration-fast) var(--ease-smooth-out); }
+.hero[data-scored] .hero-stats dd { opacity:1; transform:none; }
 .metric-dot,.legend i { width:7px; height:7px; border-radius:50%; flex:none; background:var(--signal); }
 .metric-dot.risk { background:#8669ce; }
 .metric-dot.confidence { background:#387bea; }
@@ -1456,13 +1552,34 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
     display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; padding:3px; margin-bottom:9px;
     position:sticky; top:0; z-index:3; border:1px solid var(--line); border-radius:11px; background:var(--tab-track);
 }
-.tab { min-height:39px; border:0; border-radius:8px; color:var(--sub); background:transparent; font-weight:700; }
-.tab[aria-pressed=true] { color:var(--accent); background:var(--surface); box-shadow:0 1px 4px var(--ring-shadow); }
+.tabs::before {
+    content:""; position:absolute; inset:3px auto 3px 3px; width:calc(25% - 3.75px); pointer-events:none;
+    transform:translateX(calc(var(--tab-index,0) * (100% + 3px))); border-radius:8px;
+    background:var(--surface); box-shadow:0 1px 4px var(--ring-shadow);
+    transition:transform var(--duration-slow) var(--ease-smooth-out);
+}
+.tab {
+    position:relative; min-height:39px; border:0; border-radius:8px; color:var(--sub);
+    background:transparent; font-weight:700; transition:color var(--duration-fast);
+}
+.tab[aria-pressed=true] { color:var(--accent); }
 .setup { border-bottom:1px solid var(--line); margin-bottom:10px; }
-.setup>summary,.modules>summary { cursor:pointer; display:flex; align-items:center; gap:8px; min-height:42px; color:var(--ink); font-weight:680; list-style:none; font-size:13px; }
-.setup>summary::-webkit-details-marker,.modules>summary::-webkit-details-marker { display:none; }
-.setup>summary::after,.modules>summary::after { content:""; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; width:6px; height:6px; transform:rotate(45deg); margin-right:3px; }
-.setup[open]>summary::after,.modules[open]>summary::after { transform:rotate(225deg); }
+.disclosure-toggle {
+    display:flex; align-items:center; gap:8px; width:100%; min-height:42px; padding:0;
+    border:0; background:none; color:var(--ink); font-weight:680; text-align:left; font-size:13px;
+}
+.disclosure-toggle::after {
+    content:""; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; width:6px; height:6px;
+    transform:translateY(-2px) rotate(45deg); margin-right:3px; transition:transform var(--duration-fast) var(--ease-smooth-out);
+}
+[data-open=true]>.disclosure-toggle::after { transform:translateY(2px) rotate(225deg); }
+.disclosure-panel { display:grid; grid-template-rows:0fr; transition:grid-template-rows var(--duration-slow) var(--ease-smooth-out); }
+.disclosure-content {
+    min-height:0; overflow:hidden; opacity:0; transform:translateY(-4px);
+    transition:opacity var(--duration-fast),transform var(--duration-slow) var(--ease-smooth-out);
+}
+[data-open=true]>.disclosure-panel { grid-template-rows:1fr; }
+[data-open=true]>.disclosure-panel>.disclosure-content { opacity:1; transform:none; }
 .progress-detail,.modules-count { margin-left:auto; color:var(--sub); font-weight:520; font-size:11px; font-variant-numeric:tabular-nums; }
 .progress-track { height:2px; background:var(--line); border-radius:8px; overflow:hidden; }
 .progress-track::after { content:""; display:block; background:#7aa8ee; width:100%; height:100%; transform-origin:left; transform:scaleX(var(--fraction,0)); transition:transform var(--duration-fast) var(--ease-smooth-out); }
@@ -1488,9 +1605,10 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .result-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:10px; }
 .result-head h3 { font-size:14px; line-height:1.35; }
 .result-time { color:var(--sub); font-size:10px; font-variant-numeric:tabular-nums; text-align:right; flex:none; }
-.result-body { min-width:0; overflow-wrap:anywhere; }
+.result-body { position:relative; min-width:0; overflow-wrap:anywhere; }
 .result-detail { min-width:0; overflow-x:auto; }
 .skeleton { height:56px; border-radius:10px; background:var(--panel); animation:breathe 1s ease-in-out infinite alternate; }
+.skeleton-exit { position:absolute; inset:0 0 auto; pointer-events:none; animation:none; }
 .result-body.has-result:not(.result-in) { opacity:0; }
 .result-in { animation:arrive var(--duration-slow) var(--ease-smooth-out) both; }
 @keyframes breathe { from { opacity:.48; } to { opacity:1; } }
@@ -1505,11 +1623,13 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .throughput-column strong { font-size:13px; font-variant-numeric:tabular-nums; }
 .throughput-column span { color:var(--sub); font-size:12px; }
 .throughput-track { width:100%; height:108px; display:flex; justify-content:center; align-items:end; border-bottom:1px solid var(--line); background:linear-gradient(transparent calc(50% - .5px),var(--line) 50%,transparent calc(50% + .5px)); }
-.throughput-fill { width:min(44%,58px); height:100%; border-radius:5px 5px 0 0; background:linear-gradient(100deg,var(--series-0),var(--accent)); transform:scaleY(var(--ratio)); transform-origin:bottom; box-shadow:inset 2px 0 #ffffff3d; }
-.throughput-track:not(.graph-in) .throughput-fill { transform:scaleY(0); }
-.graph-in .throughput-fill { animation:column-rise 850ms var(--ease-smooth-out) both; }
-.throughput-column:nth-child(2) .throughput-fill { background:linear-gradient(var(--series-1),var(--accent)); animation-delay:70ms; }
-@keyframes column-rise { from { transform:scaleY(0); } to { transform:scaleY(var(--ratio)); } }
+.throughput-fill {
+    width:min(44%,58px); height:100%; border-radius:5px 5px 0 0; background:linear-gradient(100deg,var(--series-0),var(--accent));
+    transform:scaleY(0); transform-origin:bottom; box-shadow:inset 2px 0 #ffffff3d;
+    transition:transform var(--duration-slow) var(--ease-smooth-out);
+}
+.graph-in .throughput-fill { transform:scaleY(var(--ratio)); transition-duration:760ms; }
+.throughput-column:nth-child(2) .throughput-fill { background:linear-gradient(var(--series-1),var(--accent)); }
 .latency-chart { display:block; width:100%; height:165px; margin:5px 0; }
 .chart-legend { list-style:none; display:grid; gap:5px; padding:0; }
 .chart-legend li { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; color:var(--sub); font-size:12px; }
@@ -1554,10 +1674,11 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
 .ipq-score-top,.ipq-score-row .ipq-bar { flex:0 0 100%; }
 .ipq-bar { height:6px; border-radius:999px; background:var(--line); overflow:hidden; }
 .ipq-kpi .ipq-bar { margin:5px 0; }
-.ipq-bar-f,.ipq-bar i { display:block; height:100%; border-radius:inherit; transform-origin:left; }
-.ipq-bar:not(.graph-in) .ipq-bar-f,.ipq-bar:not(.graph-in) i { transform:scaleX(0); }
-.graph-in .ipq-bar-f,.graph-in i { animation:bar-reveal 620ms var(--ease-smooth-out) both; }
-@keyframes bar-reveal { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+.ipq-bar-f,.ipq-bar i {
+    display:block; height:100%; border-radius:inherit; transform-origin:left; transform:scaleX(0);
+    transition:transform var(--duration-fast) var(--ease-smooth-out);
+}
+.graph-in .ipq-bar-f,.graph-in i { transform:scaleX(1); transition-duration:620ms; }
 .ipq-f-ok { background:var(--good); } .ipq-f-warn { background:var(--warn); } .ipq-f-bad { background:var(--bad); }
 .ipq-accent,.ipq-link { color:var(--accent); }
 .ipq-txt-ok,.ipq-good { color:var(--good); } .ipq-txt-warn { color:var(--warn); } .ipq-txt-bad { color:var(--bad); } .ipq-txt-muted { color:var(--sub); }
@@ -1626,22 +1747,26 @@ input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--acc
             </div>
         </section>
         <nav class="tabs" id="tabs" aria-label="检测分类"></nav>
-        <details class="setup" id="setup">
-            <summary>检测方案 <span class="progress-detail" id="progress-detail">选择预设或模块</span></summary>
+        <section class="setup" id="setup">
+            <button class="disclosure-toggle" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup-panel">检测方案 <span class="progress-detail" id="progress-detail">选择预设或模块</span></button>
             <div class="progress-track" id="progress" role="progressbar" aria-label="模块检测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+            <div class="disclosure-panel" id="setup-panel" inert><div class="disclosure-content">
             <div class="controls">
                 <div class="presets">
                     <button class="preset" data-preset="fast" type="button"><strong>快速概览</strong><span>出口、风险、黑名单</span></button>
                     <button class="preset" data-preset="ai" type="button"><strong>服务检测</strong><span>AI、流媒体与地区</span></button>
                     <button class="preset" data-preset="full" type="button"><strong>深度检测</strong><span>含测速与网络探针</span></button>
                 </div>
-                <details class="modules" id="modules">
-                    <summary>自选模块 <span class="modules-count" id="modules-count"></span></summary>
-                    <div class="choices" id="choices"></div>
-                </details>
+                <div class="modules" id="modules">
+                    <button class="disclosure-toggle" id="modules-toggle" type="button" aria-expanded="false" aria-controls="modules-panel">自选模块 <span class="modules-count" id="modules-count"></span></button>
+                    <div class="disclosure-panel" id="modules-panel" inert><div class="disclosure-content">
+                        <div class="choices" id="choices"></div>
+                    </div></div>
+                </div>
                 <button class="button primary" id="run" type="button">重新检测</button>
             </div>
-        </details>
+            </div></div>
+        </section>
         <section class="workspace" id="results">
             <div class="category-head">
                 <h2 id="category-title">出口与归属</h2>
