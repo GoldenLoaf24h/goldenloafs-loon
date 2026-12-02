@@ -33,7 +33,7 @@ img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/
 
 ## 网络插件
 
-![本地回环](local-loopback.png) ![DNS 防绕行](dns-guard.png) ![银行直连兼容](bank-direct.png) ![IP 质量体检 Pro](ipquality-pro.png)
+![本地回环](local-loopback.png) ![DNS 防绕行](dns-guard.png) ![银行直连兼容](bank-direct.png) ![节点检测](ipquality-pro.png)
 
 `local-loopback.png`、`dns-guard.png`、`bank-direct.png` 和 `ipquality-pro.png` 均为 144×144 RGBA PNG，已绑定到对应插件。
 
