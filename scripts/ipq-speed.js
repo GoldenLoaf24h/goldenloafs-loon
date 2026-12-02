@@ -8,12 +8,12 @@
  * 总预算严格控制在 3.8s 内，避免阻塞或触发脚本超时。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.0
+ * @Version: 1.1.1
  */
 
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const SESSION_KEY = "myloon.ipq.session";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOTAL_BUDGET_MS = 2400;

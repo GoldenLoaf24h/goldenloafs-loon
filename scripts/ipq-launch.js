@@ -5,12 +5,12 @@
  * http://myloon.test/ipquality 网页端报告。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.0
+ * @Version: 1.1.1
  */
 
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const VIEWER_URL = "http://myloon.test/ipquality";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";

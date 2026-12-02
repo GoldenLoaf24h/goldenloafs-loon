@@ -12,18 +12,18 @@
  * - 会话快照缓存（90s）：同一网页会话下多个模块共享一次采集，其余模块 <10ms 返回
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.0
+ * @Version: 1.1.1
  */
 
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
-const HARD_DEADLINE_QUICK_MS = 1850;
-const HARD_DEADLINE_WEB_MS = 2300;
+const HARD_DEADLINE_QUICK_MS = 3400;
+const HARD_DEADLINE_WEB_MS = 3800;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 const ANYCAST_CDN_ASNS = {
@@ -324,8 +324,8 @@ async function collectFullReport(node, opts) {
     }
 
     const hardBudget = isQuick ? HARD_DEADLINE_QUICK_MS : HARD_DEADLINE_WEB_MS;
-    const deadline = Math.min(tStart + (isQuick ? 7500 : 8500), Date.now() + hardBudget);
-    const rem = (cap, floor) => Math.max(floor || 450, Math.min(cap, deadline - Date.now()));
+    const deadline = Math.min(tStart + (isQuick ? 8500 : 9500), Date.now() + hardBudget);
+    const rem = (cap, floor) => Math.max(floor || 800, Math.min(cap, deadline - Date.now()));
 
     const ip = firstHit.ip;
     const encodedIp = encodeURIComponent(ip);
@@ -333,7 +333,7 @@ async function collectFullReport(node, opts) {
     const loonLocal = loonLocalLookup(ip);
 
     // Phase 2: Fire ALL verified keyless intelligence sources concurrently via DIRECT
-    const p2Timeout = rem(isQuick ? 1400 : 1750, 750);
+    const p2Timeout = rem(isQuick ? 3200 : 3600, 1200);
     const phase2Map = {
         ipinfo: timedRequest("IPinfo", "GET", {
             url: `https://ipinfo.io/widget/demo/${encodedIp}`,
@@ -341,9 +341,34 @@ async function collectFullReport(node, opts) {
             timeout: p2Timeout,
             headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
         }, telemetry).then((r) => {
-            if (!r.ok) return null;
-            const j = safeJson(r.body);
-            return j && j.data && normalizeIP(j.data.ip || j.input) === ip ? j.data : null;
+            if (r.ok) {
+                const j = safeJson(r.body);
+                if (j && j.data && normalizeIP(j.data.ip || j.input) === ip) return j.data;
+            }
+            const leftMs = deadline - Date.now();
+            if (leftMs < 700) return null;
+            return timedRequest("IPinfo-json", "GET", {
+                url: `https://ipinfo.io/${encodedIp}/json`,
+                node: "DIRECT",
+                timeout: Math.min(2000, leftMs),
+                headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            }, telemetry).then((r2) => {
+                if (!r2.ok) return null;
+                const j2 = safeJson(r2.body);
+                if (!j2 || normalizeIP(j2.ip) !== ip) return null;
+                const orgStr = cleanStr(j2.org);
+                const m = orgStr.match(/^(AS\d+)\s*(.*)$/i);
+                return {
+                    ip: j2.ip,
+                    city: j2.city,
+                    region: j2.region,
+                    country: j2.country,
+                    loc: j2.loc,
+                    timezone: j2.timezone,
+                    hostname: j2.hostname,
+                    asn: m ? { asn: m[1].toUpperCase(), name: m[2].trim() } : null,
+                };
+            });
         }),
 
         ipquery: timedRequest("ipquery", "GET", {
@@ -393,35 +418,35 @@ async function collectFullReport(node, opts) {
         ip2location: timedRequest("IP2Location", "GET", {
             url: `https://www.ip2location.io/${encodedIp}`,
             node: "DIRECT",
-            timeout: rem(isQuick ? 1450 : 1850, 800),
+            timeout: rem(isQuick ? 3400 : 3800, 1200),
             headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
         }, telemetry).then((r) => (r.ok ? parseIp2LocationHtml(r.body, ip) : null)),
 
         scamalytics: timedRequest("Scamalytics", "GET", {
             url: `https://scamalytics.com/ip/${encodedIp}`,
             node: "DIRECT",
-            timeout: rem(isQuick ? 1450 : 1850, 800),
+            timeout: rem(isQuick ? 3400 : 3800, 1200),
             headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
         }, telemetry).then((r) => (r.ok ? parseScamalyticsHtml(r.body, ip) : null)),
 
         rdap: timedRequest("RDAP", "GET", {
             url: `https://rdap.org/ip/${encodedIp}`,
             node: "DIRECT",
-            timeout: rem(isQuick ? 1400 : 1800, 750),
+            timeout: rem(isQuick ? 3400 : 3800, 1200),
             headers: { "User-Agent": USER_AGENT, Accept: "application/rdap+json, application/json" },
         }, telemetry).then((r) => (r.ok ? parseRdap(safeJson(r.body)) : null)),
 
         ptr: timedRequest("DoH-PTR", "GET", {
-            url: `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
+            url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
             node: "DIRECT",
-            timeout: rem(1250, 650),
+            timeout: rem(1800, 800),
             headers: { Accept: "application/dns-json", "User-Agent": USER_AGENT },
         }, telemetry).then((r) => (r.ok ? parseDohPtr(safeJson(r.body)) : null)),
 
         sfs: timedRequest("StopForumSpam", "GET", {
             url: `https://api.stopforumspam.org/api?ip=${encodedIp}&json`,
             node: "DIRECT",
-            timeout: rem(1400, 700),
+            timeout: rem(isQuick ? 3000 : 3400, 1100),
             headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
         }, telemetry).then((r) => {
             if (!r.ok) return null;
@@ -431,9 +456,9 @@ async function collectFullReport(node, opts) {
 
         dnsbl: Promise.all(DNSBL_ZONES.map((entry) =>
             timedRequest(`DNSBL:${entry.label}`, "GET", {
-                url: `https://dns.google/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
+                url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
                 node: "DIRECT",
-                timeout: rem(1300, 650),
+                timeout: rem(2200, 900),
                 headers: { Accept: "application/dns-json", "User-Agent": USER_AGENT },
             }, telemetry).then((r) => parseDnsblResult(entry, r))
         )),
@@ -445,7 +470,7 @@ async function collectFullReport(node, opts) {
             return timedRequest("Entry-Geo", "GET", {
                 url: `http://ip-api.com/json/${encodeURIComponent(entryIp)}?fields=status,countryCode,country,regionName,city,isp,org,as,query&lang=zh-CN`,
                 node: "DIRECT",
-                timeout: rem(1250, 600),
+                timeout: rem(2200, 900),
                 headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
             }, telemetry).then((r) => {
                 if (!r.ok) return { ip: entryIp, geo: null };
@@ -456,7 +481,7 @@ async function collectFullReport(node, opts) {
     };
 
     const p2Keys = Object.keys(phase2Map);
-    const p2BarrierMs = Math.max(700, Math.min(isQuick ? 1400 : 1750, deadline - Date.now()));
+    const p2BarrierMs = Math.max(1200, Math.min(isQuick ? 3400 : 3800, deadline - Date.now()));
     const allPromises = [
         cfTracePromise,
         ippurePromise,
@@ -707,7 +732,7 @@ function buildTypes(raw, ptrInfo, identity) {
     const ippureSame = raw.ippure && !raw.ippure._egressMismatch ? raw.ippure : null;
     const rows = [];
 
-    if (raw.ipinfo) {
+    if (raw.ipinfo && ((raw.ipinfo.asn && raw.ipinfo.asn.type) || (raw.ipinfo.company && raw.ipinfo.company.type) || (raw.ipinfo.privacy && raw.ipinfo.privacy.hosting))) {
         rows.push({
             source: "IPinfo",
             usage: normType(raw.ipinfo.asn && raw.ipinfo.asn.type),
@@ -1393,15 +1418,19 @@ function parseDnsblResult(entry, res) {
     if (json.Status === 3) {
         return { zone: entry.zone, label: entry.label, checked: true, listed: false, code: "洁净", error: "" };
     }
-    if (json.Status === 0 && Array.isArray(json.Answer)) {
-        const ips = json.Answer.filter((a) => Number(a.type) === 1 && typeof a.data === "string").map((a) => a.data.trim());
+    if (json.Status === 0) {
+        const answers = Array.isArray(json.Answer) ? json.Answer : [];
+        const ips = answers.filter((a) => Number(a.type) === 1 && typeof a.data === "string").map((a) => a.data.trim());
+        if (ips.length === 0) {
+            return { zone: entry.zone, label: entry.label, checked: true, listed: false, code: "洁净", error: "" };
+        }
         const realHits = ips.filter((addr) => /^127\.(?!255\.255\.)\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr));
         if (realHits.length > 0) {
             return { zone: entry.zone, label: entry.label, checked: true, listed: true, code: realHits.join(","), error: "" };
         }
         return { zone: entry.zone, label: entry.label, checked: false, listed: false, code: ips.join(","), error: "解析器策略码" };
     }
-    return { zone: entry.zone, label: entry.label, checked: true, listed: false, code: `Status ${json.Status}`, error: "" };
+    return { zone: entry.zone, label: entry.label, checked: false, listed: false, code: "", error: `DNS ${json.Status}` };
 }
 
 function analyzePtr(hostname) {
@@ -1613,69 +1642,129 @@ function renderNativeHtml(report, quickMode) {
     const d = report.dnsbl;
     const isRiskOnly = quickMode === "quick-risk";
 
-    const line = (label, valueHtml) =>
+    const kv = (label, valueHtml) =>
         `<div class="r-line"><span class="r-lbl">${esc(label)}</span>&nbsp;&nbsp;<span class="r-val">${valueHtml}</span></div>`;
 
+    const shortNature = (label) => String(label || "")
+        .replace(/\s*\((?:Datacenter|Residential|Business|Mobile)\)/gi, "")
+        .replace("CDN / Anycast 边缘", "CDN / Anycast")
+        .trim();
+    const shortNative = (label) => String(label || "")
+        .replace(/\s*\((?:Native|Broadcast)\)/gi, "")
+        .replace("Anycast / CDN 出口", "Anycast 共享出口")
+        .trim();
+    const shortScore = (s) => {
+        const num = s.score !== null && s.score !== undefined ? `${s.score}` : esc(s.detail);
+        return s.name.includes("分流") ? `分流 ${num}` : num;
+    };
+    const shortEngineName = (name) => String(name || "").replace(/\s*\(分流出口\)/, "");
+
     const scoreRows = report.scores.filter((s) => s.available).map((s) => {
-        const badgeColor = s.level.sev >= 3 ? "#FF453A" : s.level.sev === 2 ? "#FF9F0A" : "#30D158";
-        return `<div class="r-line"><span style="color:${badgeColor}">●</span>&nbsp;<span class="r-val">${esc(s.name)}</span>&nbsp;&nbsp;<span class="r-val" style="color:${badgeColor}">${esc(s.detail)} · ${esc(s.level.label)}</span></div>`;
+        const c = s.level.sev >= 3 ? "#FF453A" : s.level.sev === 2 ? "#FF9F0A" : "#30D158";
+        return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-val">${esc(shortEngineName(s.name))}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(shortScore(s))} · ${esc(s.level.label)}</span></div>`;
     }).join("");
 
-    const factorInline = report.factors.summary.map((item) => {
-        const c = item.hit === 0 ? "#30D158" : item.dim === "机房" ? "#FF9F0A" : "#FF453A";
-        return `<span style="color:${c};font-weight:600">● ${esc(item.dim)} ${item.hit}/${item.total}</span>`;
-    }).join("&nbsp;&nbsp;");
+    const hitFactors = report.factors.summary.filter((item) => item.hit > 0);
+    const cleanFactors = report.factors.summary.filter((item) => item.hit === 0);
+    const factorHitText = hitFactors.map((item) => `${item.dim}(${item.hit}/${item.total})`).join(" · ");
+    const factorCleanText = cleanFactors.map((item) => item.dim).join(" · ");
 
-    const dnsblInline = d.zones.map((z) => {
-        const c = !z.checked ? "#8E8E93" : z.listed ? "#FF453A" : "#30D158";
-        return `<span style="color:${c};font-weight:600">● ${esc(z.label)} ${!z.checked ? "?" : z.listed ? "命中" : "绿"}</span>`;
-    }).join("&nbsp;&nbsp;");
+    const dnsblPairs = [];
+    for (let i = 0; i < d.zones.length; i += 2) {
+        const pair = d.zones.slice(i, i + 2).map((z) => {
+            const c = !z.checked ? "#8E8E93" : z.listed ? "#FF453A" : "#30D158";
+            const st = !z.checked ? "超时" : z.listed ? "命中" : "洁净";
+            return `<span style="color:${c};font-weight:600">● ${esc(z.label)} ${st}</span>`;
+        }).join("&nbsp;&nbsp;&nbsp;");
+        dnsblPairs.push(`<div class="r-line">${pair}</div>`);
+    }
+    const dnsblSummaryHtml = d.checkedCount === 0
+        ? `<span style="color:#8E8E93">未返回</span>`
+        : d.listedCount > 0
+            ? `<span style="color:#FF453A">命中 ${d.listedCount}/${d.checkedCount} (${esc(d.zones.filter((z) => z.listed).map((z) => z.label).join(","))})</span>`
+            : `<span style="color:#30D158">${d.checkedCount}/${d.zones.length} 洁净</span>`;
+
+    const shortScenName = (name) => ({
+        "Claude / 严风控 AI": "Claude / AI",
+        "Google / CF 过盾": "Google 过盾",
+        "流媒体 / 社媒": "流媒体",
+        "GitHub / 日常浏览": "日常 / GitHub",
+    }[name] || name);
+    const shortScenReason = (reason) => String(reason || "")
+        .replace("需结合流媒体模块实测", "结合流媒体实测")
+        .replace("广播 IP，具体看流媒体实测", "广播段，看实测")
+        .replace("纯净度与风险控制优秀", "风控表现优秀")
+        .trim();
 
     const scenarioRows = v.scenarios.map((s) => {
         const c = s.status === "yes" ? "#30D158" : s.status === "warn" ? "#FF9F0A" : "#FF453A";
-        return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-lbl">${esc(s.name)}</span>&nbsp;<span class="r-val" style="color:${c}">${esc(s.reason)}</span></div>`;
+        return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-lbl">${esc(shortScenName(s.name))}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(shortScenReason(s.reason))}</span></div>`;
     }).join("");
+
+    const entranceRows = (() => {
+        if (!report.entrance) return "";
+        const ent = report.entrance;
+        const topo = String(ent.topology || "").replace("跨境中转 / 链式落地", "跨境中转").replace("国内中转 / 专线", "国内中转");
+        if (ent.isDirect) return kv("入口", esc(`${topo}${ent.protocol ? ` · ${ent.protocol}` : ""}`));
+        const compactLoc = String(ent.locationLabel || "").replace(/\s+[A-Z]{2}\s*·\s*/, " ").trim();
+        const loc = compactLoc ? ` · ${truncate(compactLoc, 16)}` : "";
+        const subIp = ent.ip ? `<div class="r-sub">入口 IP · ${esc(ent.ip)}${ent.protocol ? ` · ${esc(ent.protocol)}` : ""}</div>` : "";
+        return kv("入口", esc(`${topo}${loc}`)) + subIp;
+    })();
+
+    const asnLine = [id.asn, truncate(id.org, 24)].filter(Boolean).join(" · ");
+    const locLine = `${id.locationLabel} (${id.countryConsensus.matched}/${id.countryConsensus.total}库)`;
+    const secSec = (report.timing.totalMs / 1000).toFixed(1);
 
     const bodySections = isRiskOnly
         ? [
-            `<div class="r-sec">▮ 多引擎风险评分 (${v.numericEngines} 库)</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}`,
-            `<div class="r-sec">▮ 风险因子共识 (${v.factorEngines} 库)</div><div class="r-line">${factorInline}</div>`,
-            `<div class="r-sec">▮ 实时黑名单 (DoH DNSBL)</div><div class="r-line">${dnsblInline}</div>`
-                + line("StopForumSpam", esc(d.sfs ? (d.sfs.appears > 0 ? `命中 ${d.sfs.frequency} 次` : "洁净") : "未返回"))
-                + line("PTR 反解", esc(id.ptr || "无")),
+            `<div class="r-sec">▮ 多库风险评分 (${v.numericEngines}库)</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}`,
+            `<div class="r-sec">▮ 风险因子 (${v.factorEngines}库)</div>`
+                + (factorHitText ? `<div class="r-line"><span style="color:#FF453A;font-weight:600">命中</span>&nbsp;&nbsp;<span style="color:#FF453A;font-weight:600">${esc(factorHitText)}</span></div>` : "")
+                + (factorCleanText ? `<div class="r-line"><span style="color:#30D158;font-weight:600">未命中</span>&nbsp;&nbsp;<span style="color:#30D158">${esc(factorCleanText)}</span></div>` : ""),
+            `<div class="r-sec">▮ 黑名单与反解</div>`
+                + dnsblPairs.join("")
+                + kv("SFS 论坛", d.sfs ? (d.sfs.appears > 0 ? `<span style="color:#FF453A">命中 ${d.sfs.frequency} 次</span>` : `<span style="color:#30D158">洁净</span>`) : `<span style="color:#8E8E93">未返回</span>`)
+                + kv("PTR 反解", esc(truncate(id.ptr || "无", 28))),
         ]
         : [
-            `<div class="r-sec">▮ 基础身份与定位</div>`
-                + line("落地位置", esc(`${id.locationLabel} (${id.countryConsensus.matched}/${id.countryConsensus.total}库)`))
-                + line("IP 性质", esc(report.nature.label))
-                + line("原生/广播", esc(id.nativeLabel))
-                + (report.entrance ? line("入口链路", esc(truncate(formatEntranceSummary(report.entrance, false), 46))) : "")
-                + line("自治系统", esc(`${id.asn} · ${truncate(id.org, 32)}`))
-                + (report.ipv6 ? line("IPv6 出口", esc(truncate(report.ipv6, 36))) : "")
-                + (report.egress.splitDetected ? line("分流提示", `<span style="color:#FF9F0A">多出口落地不一致</span>`) : ""),
-            `<div class="r-sec">▮ 风险评分与黑名单</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}<div class="r-line">${dnsblInline}</div><div class="r-line">${factorInline}</div>`,
-            `<div class="r-sec">▮ 场景适配建议</div>${scenarioRows}`,
+            `<div class="r-sec">▮ 基础画像</div>`
+                + kv("性质", esc(shortNature(report.nature.label)))
+                + kv("原生", esc(shortNative(id.nativeLabel)))
+                + entranceRows
+                + (report.ipv6 ? kv("IPv6", esc(truncate(report.ipv6, 26))) : "")
+                + (report.egress.splitDetected ? kv("分流", `<span style="color:#FF9F0A">多出口落地不一致</span>`) : ""),
+            `<div class="r-sec">▮ 风险与黑名单</div>`
+                + (scoreRows || '<div class="r-muted">暂无可用评分</div>')
+                + kv("黑名单", dnsblSummaryHtml)
+                + kv("风险项", factorHitText ? `<span style="color:#FF453A">${esc(factorHitText)}</span>` : `<span style="color:#30D158">全部未命中</span>`),
+            `<div class="r-sec">▮ 场景建议</div>${scenarioRows}`,
         ];
 
     return [
         `<style>`,
-        `.r-root{font-family:-apple-system,BlinkMacSystemFont;font-size:14px;line-height:1.5;text-align:left;word-break:break-word;padding:8px 0 36px}`,
-        `.r-node{color:#8E8E93;font-size:12px;margin-bottom:4px}`,
-        `.r-ip{font-size:22px;font-weight:800;line-height:1.2;letter-spacing:.2px}`,
-        `.r-grade{font-size:13px;font-weight:700;margin-top:4px;margin-bottom:8px}`,
-        `.r-sec{font-size:14px;font-weight:700;color:#0A84FF;margin:12px 0 6px;line-height:1.3}`,
-        `.r-line{margin-bottom:6px;line-height:1.45;font-size:13px}`,
+        `.r-root{font-family:-apple-system,BlinkMacSystemFont;font-size:13px;line-height:1.45;text-align:left;word-break:break-word;padding:6px 0 28px}`,
+        `.r-node{color:#8E8E93;font-size:11px;margin-bottom:3px}`,
+        `.r-ip{font-size:22px;font-weight:800;line-height:1.18;letter-spacing:.2px}`,
+        `.r-grade{font-size:13px;font-weight:700;margin-top:4px}`,
+        `.r-loc{font-size:13px;font-weight:600;margin-top:5px}`,
+        `.r-asn{color:#8E8E93;font-size:11px;margin-top:2px;margin-bottom:4px}`,
+        `.r-sec{font-size:13px;font-weight:700;color:#0A84FF;margin:12px 0 6px;line-height:1.3}`,
+        `.r-line{margin-bottom:5px;line-height:1.4;font-size:13px}`,
+        `.r-sub{color:#8E8E93;font-size:11px;margin:-2px 0 5px 0;line-height:1.35}`,
         `.r-lbl{color:#8E8E93;font-size:12px}`,
         `.r-val{font-weight:600}`,
-        `.r-muted{color:#8E8E93;font-size:12px;margin-bottom:6px}`,
-        `.r-foot{font-size:11px;color:#8E8E93;margin-top:12px;line-height:1.4}`,
+        `.r-muted{color:#8E8E93;font-size:12px;margin-bottom:5px}`,
+        `.r-foot{font-size:11px;color:#8E8E93;margin-top:10px;line-height:1.35}`,
         `</style>`,
         `<div class="r-root">`,
-        `<div class="r-node">节点 · ${esc(truncate(report.node, 36))}</div>`,
+        `<div class="r-node">节点 · ${esc(truncate(report.node, 32))}</div>`,
         `<div class="r-ip">${esc(report.ip)}</div>`,
         `<div class="r-grade" style="color:${v.color}">● ${v.grade} 级 · 纯净度 ${v.purityScore} · ${esc(v.level)}</div>`,
+        `<div class="r-loc">${esc(locLine)}</div>`,
+        asnLine ? `<div class="r-asn">${esc(asnLine)}</div>` : "",
         bodySections.join(""),
-        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · ${report.audit.okCount}/${report.audit.totalCount} 源并发 · 耗时 ${report.timing.totalMs} ms</div>`,
+        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · ${report.audit.okCount}/${report.audit.totalCount} · ${secSec}s</div>`,
         `</div>`,
     ].join("");
 }

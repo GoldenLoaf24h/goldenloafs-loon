@@ -7,12 +7,12 @@
  * - Globalping 三网（电信 AS4134 / 联通 AS4837 / 移动 AS9808）快轮询，显著压缩等待时间
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.0
+ * @Version: 1.1.1
  */
 
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -100,10 +100,32 @@ async function resolveTargetIp(session) {
     if (cached && cached.sessionId === session.id && cached.report && isIPv4(cached.report.ip)) {
         return cached.report.ip;
     }
-    const res = await req("GET", "https://1.1.1.1/cdn-cgi/trace", session.node, 2000);
-    if (!res.ok) return "";
-    const m = res.body.match(/^ip=([^\s]+)$/m);
-    return m ? m[1].trim() : "";
+    const probes = [
+        req("GET", "https://api4.ipify.org?format=json", session.node, 3000).then((r) => {
+            const j = r.ok ? safeJson(r.body) : null;
+            return j && isIPv4(j.ip) ? j.ip : "";
+        }),
+        req("GET", "https://v4.ident.me/", session.node, 3000).then((r) => {
+            const s = r.ok ? String(r.body || "").trim() : "";
+            return isIPv4(s) ? s : "";
+        }),
+        req("GET", "https://1.1.1.1/cdn-cgi/trace", session.node, 2200).then((r) => {
+            const m = r.ok ? r.body.match(/^ip=([^\s]+)$/m) : null;
+            return m && isIPv4(m[1].trim()) ? m[1].trim() : "";
+        }),
+    ];
+    return new Promise((resolve) => {
+        let pending = probes.length;
+        let done = false;
+        probes.forEach((p) => p.then((ip) => {
+            if (!done && ip) { done = true; resolve(ip); return; }
+            pending -= 1;
+            if (!done && pending === 0) resolve("");
+        }, () => {
+            pending -= 1;
+            if (!done && pending === 0) resolve("");
+        }));
+    });
 }
 
 // ============================================================================
@@ -121,12 +143,12 @@ async function runBgp(ip, session) {
 
     // Wave 1: Query RIPEstat network-info + PeeringDB (cached ASN) in parallel
     const [netRes, pdbEarlyRes, rpkiEarlyRes] = await Promise.all([
-        req("GET", `https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`, "DIRECT", 1700),
+        req("GET", `https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`, "DIRECT", 3000),
         /^\d+$/.test(cachedAsn)
-            ? req("GET", `https://www.peeringdb.com/api/net?asn=${encodeURIComponent(cachedAsn)}&fields=id,name,asn,info_type,info_types,info_scope,info_traffic,policy_general`, "DIRECT", 1700)
+            ? req("GET", `https://www.peeringdb.com/api/net?asn=${encodeURIComponent(cachedAsn)}&fields=id,name,asn,info_type,info_types,info_scope,info_traffic,policy_general`, "DIRECT", 3000)
             : Promise.resolve({ ok: false }),
         /^\d+$/.test(cachedAsn) && cachedCidr
-            ? req("GET", `https://stat.ripe.net/data/rpki-validation/data.json?resource=${encodeURIComponent(cachedAsn)}&prefix=${encodeURIComponent(cachedCidr)}`, "DIRECT", 1700)
+            ? req("GET", `https://stat.ripe.net/data/rpki-validation/data.json?resource=${encodeURIComponent(cachedAsn)}&prefix=${encodeURIComponent(cachedCidr)}`, "DIRECT", 3000)
             : Promise.resolve({ ok: false }),
     ]);
 
@@ -150,10 +172,10 @@ async function runBgp(ip, session) {
     const [pdbLateRes, rpkiLateRes] = (needPdb || needRpki)
         ? await Promise.all([
             needPdb
-                ? req("GET", `https://www.peeringdb.com/api/net?asn=${encodeURIComponent(primaryAsn)}&fields=id,name,asn,info_type,info_types,info_scope,info_traffic,policy_general`, "DIRECT", 1500)
+                ? req("GET", `https://www.peeringdb.com/api/net?asn=${encodeURIComponent(primaryAsn)}&fields=id,name,asn,info_type,info_types,info_scope,info_traffic,policy_general`, "DIRECT", 2500)
                 : Promise.resolve(pdbEarlyRes),
             needRpki
-                ? req("GET", `https://stat.ripe.net/data/rpki-validation/data.json?resource=${encodeURIComponent(primaryAsn)}&prefix=${encodeURIComponent(prefix)}`, "DIRECT", 1500)
+                ? req("GET", `https://stat.ripe.net/data/rpki-validation/data.json?resource=${encodeURIComponent(primaryAsn)}&prefix=${encodeURIComponent(prefix)}`, "DIRECT", 2500)
                 : Promise.resolve(rpkiEarlyRes),
         ])
         : [pdbEarlyRes, rpkiEarlyRes];

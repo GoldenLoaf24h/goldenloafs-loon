@@ -5,17 +5,17 @@
  * 1) Loon 原生快捷入口：quick-media
  * 2) Safari 网页工作台 API：media / regions
  *
- * 11 项核心服务限流并发执行（默认并发 6，避免单代理隧道 TLS 握手拥塞；覆盖 Claude、ChatGPT、Gemini、Grok、Google 过盾、
+ * 11 项核心服务限流并发执行（默认并发 4，避免单代理隧道 TLS 握手拥塞；覆盖 Claude、ChatGPT、Gemini、Grok、Google 过盾、
  * Netflix 全剧/自制分级、YouTube Premium、Disney+、TikTok、Spotify、Reddit），
  * 并在同会话下缓存 90s，使 media 与 regions 共享一次探测。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.0
+ * @Version: 1.1.1
  */
 
 "use strict";
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const MEDIA_CACHE_KEY = "myloon.ipq.media";
@@ -166,7 +166,7 @@ async function handleWeb() {
 
 async function collectMediaSuite(node) {
     const t0 = Date.now();
-    const suiteDeadline = t0 + 9500;
+    const suiteDeadline = t0 + 12500;
     const runTask = (fn, name, group, maxMs) => () => {
         const taskStart = Date.now();
         const budget = Math.max(1500, Math.min(maxMs, suiteDeadline - taskStart));
@@ -191,19 +191,21 @@ async function collectMediaSuite(node) {
         });
     };
     const tasks = [
+        runTask(() => checkGemini(node), "Gemini", "AI", 7000),
         runTask(() => checkClaude(node), "Claude", "AI", 4500),
         runTask(() => checkChatGPT(node), "ChatGPT", "AI", 4800),
-        runTask(() => checkGemini(node), "Gemini", "AI", 5000),
         runTask(() => checkGrok(node), "Grok (xAI)", "AI", 4200),
         runTask(() => checkGoogleCaptcha(node), "Google 搜索", "AI", 4500),
         runTask(() => checkNetflix(node), "Netflix", "流媒体", 5500),
         runTask(() => checkYouTube(node), "YouTube Premium", "流媒体", 4800),
-        runTask(() => checkDisneyPlus(node), "Disney+", "流媒体", 6000),
+        runTask(() => checkDisneyPlus(node), "Disney+", "流媒体", 6800),
         runTask(() => checkTikTok(node), "TikTok", "流媒体", 4800),
         runTask(() => checkSpotify(node), "Spotify", "流媒体", 4800),
         runTask(() => checkReddit(node), "Reddit", "社区", 4500),
     ];
-    const results = await runWithConcurrency(tasks, 6);
+    const rawResults = await runWithConcurrency(tasks, 4);
+    const order = ["Claude", "ChatGPT", "Gemini", "Grok (xAI)", "Google 搜索", "Netflix", "YouTube Premium", "Disney+", "TikTok", "Spotify", "Reddit"];
+    const results = order.map((n) => rawResults.find((r) => r && r.name === n)).filter(Boolean);
 
     const counts = {};
     results.forEach((r) => {
@@ -245,7 +247,7 @@ async function checkClaude(node) {
     if (traceRes.ok && loc) {
         return item("Claude", "AI", "yes", loc, `边缘可达 (${trace.colo || loc})`, ms);
     }
-    return item("Claude", "AI", "unknown", loc, traceRes.error || apiRes.error || "连接失败", ms);
+    return item("Claude", "AI", "unknown", loc, humanizeHttpError(traceRes.error || apiRes.error, true), ms);
 }
 
 async function checkChatGPT(node) {
@@ -278,17 +280,17 @@ async function checkChatGPT(node) {
     if (webOk) {
         return item("ChatGPT", "AI", "partial", loc, "仅 Web 合规端点可达", ms);
     }
-    return item("ChatGPT", "AI", "unknown", loc, compRes.error || traceRes.error || `HTTP ${compRes.status}`, ms);
+    return item("ChatGPT", "AI", "unknown", loc, compRes.error || traceRes.error ? humanizeHttpError(compRes.error || traceRes.error, true) : `HTTP ${compRes.status}`, ms);
 }
 
 async function checkGemini(node) {
     const t0 = Date.now();
-    const res = await req("GET", "https://gemini.google.com/", node, 4500, {
+    const res = await req("GET", "https://gemini.google.com/", node, 6500, {
         "Accept-Language": "en-US,en;q=0.9",
         Cookie: "SOCS=CAESHAgBEhJnd3NfMjAyNDAxMDEtMF9SQzIaAmVuIAEaBgiA_LyaBg",
     });
     const ms = Date.now() - t0;
-    if (!res.ok) return item("Gemini", "AI", "unknown", "", res.error || "请求失败", ms);
+    if (!res.ok) return item("Gemini", "AI", "unknown", "", humanizeHttpError(res.error, false), ms);
 
     const body = res.body;
     const m3 = body.match(/4,"([A-Z]{3})"/)
@@ -310,7 +312,7 @@ async function checkGrok(node) {
     const t0 = Date.now();
     const res = await req("GET", "https://grok.com/cdn-cgi/trace", node, 3800);
     const ms = Date.now() - t0;
-    if (!res.ok) return item("Grok (xAI)", "AI", "unknown", "", res.error || "连接失败", ms);
+    if (!res.ok) return item("Grok (xAI)", "AI", "unknown", "", humanizeHttpError(res.error, true), ms);
     const trace = parseTrace(res.body);
     const loc = cleanCountry(trace.loc);
     if (loc && AI_BLOCKED_ISO2.has(loc)) {
@@ -329,7 +331,7 @@ async function checkGoogleCaptcha(node) {
         Cookie: "CONSENT=YES+cb.20220301-11-p0.en+FX+700",
     });
     const ms = Date.now() - t0;
-    if (!res.ok) return item("Google 搜索", "AI", "unknown", "", res.error || "连接失败", ms);
+    if (!res.ok) return item("Google 搜索", "AI", "unknown", "", humanizeHttpError(res.error, false), ms);
     const body = res.body;
     const locMatch = body.match(/"gl"\s*:\s*"([A-Z]{2})"/i) || body.match(/country_code['"]?\s*[:=]\s*['"]([A-Z]{2})['"]/i);
     const loc = cleanCountry(locMatch && locMatch[1]);
@@ -350,7 +352,7 @@ async function checkNetflix(node) {
     ]);
     const ms = Date.now() - t0;
     if (!nonOrig.ok && !orig.ok) {
-        return item("Netflix", "流媒体", "unknown", "", nonOrig.error || "请求超时", ms);
+        return item("Netflix", "流媒体", "unknown", "", humanizeHttpError(nonOrig.error || orig.error, false), ms);
     }
     if (nonOrig.status === 403 && orig.status === 403) {
         return item("Netflix", "流媒体", "no", "", "IP 被封锁 (HTTP 403)", ms);
@@ -396,7 +398,7 @@ async function checkYouTube(node) {
         Cookie: "CONSENT=YES+cb.20220301-11-p0.en+FX+700",
     });
     const ms = Date.now() - t0;
-    if (!res.ok) return item("YouTube Premium", "流媒体", "unknown", "", res.error || "请求失败", ms);
+    if (!res.ok) return item("YouTube Premium", "流媒体", "unknown", "", humanizeHttpError(res.error, false), ms);
     const body = res.body;
     if (/www\.google\.cn/i.test(body)) {
         return item("YouTube Premium", "流媒体", "no", "CN", "送中 (重定向至 google.cn)", ms);
@@ -416,7 +418,7 @@ async function checkYouTube(node) {
 
 async function checkDisneyPlus(node) {
     const t0 = Date.now();
-    const dev = await req("POST", "https://disney.api.edge.bamgrid.com/devices", node, 2200, {
+    const dev = await req("POST", "https://disney.api.edge.bamgrid.com/devices", node, 2600, {
         Authorization: `Bearer ${DISNEY_CLIENT_TOKEN}`,
         "Content-Type": "application/json; charset=UTF-8",
     }, JSON.stringify({
@@ -427,10 +429,10 @@ async function checkDisneyPlus(node) {
     }));
     const devJson = safeJson(dev.body);
     if (!dev.ok || !devJson || !devJson.assertion) {
-        return item("Disney+", "流媒体", "unknown", "", dev.error || "设备注册超时", Date.now() - t0);
+        return item("Disney+", "流媒体", "unknown", "", humanizeHttpError(dev.error || "设备注册超时", false), Date.now() - t0);
     }
 
-    const tok = await req("POST", "https://disney.api.edge.bamgrid.com/token", node, 2200, {
+    const tok = await req("POST", "https://disney.api.edge.bamgrid.com/token", node, 2600, {
         Authorization: `Bearer ${DISNEY_CLIENT_TOKEN}`,
         "Content-Type": "application/x-www-form-urlencoded",
     }, [
@@ -449,7 +451,7 @@ async function checkDisneyPlus(node) {
         return item("Disney+", "流媒体", "unknown", "", tok.error || "令牌获取失败", Date.now() - t0);
     }
 
-    const gql = await req("POST", "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql", node, 2200, {
+    const gql = await req("POST", "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql", node, 2600, {
         Authorization: DISNEY_CLIENT_TOKEN,
         "Content-Type": "application/json",
     }, JSON.stringify({
@@ -475,7 +477,7 @@ async function checkTikTok(node) {
         "Accept-Language": "en-US,en;q=0.9",
     });
     const ms = Date.now() - t0;
-    if (!res.ok) return item("TikTok", "流媒体", "unknown", "", res.error || "连接失败", ms);
+    if (!res.ok) return item("TikTok", "流媒体", "unknown", "", humanizeHttpError(res.error, false), ms);
     const m = res.body.match(/"region"\s*:\s*"([A-Z]{2})"/i)
         || res.body.match(/"countryCode"\s*:\s*"([A-Z]{2})"/i);
     const loc = cleanCountry(m && m[1]);
@@ -497,7 +499,7 @@ async function checkSpotify(node) {
         "Accept-Language": "en-US,en;q=0.9",
     });
     const ms = Date.now() - t0;
-    if (!res.ok) return item("Spotify", "流媒体", "unknown", "", res.error || "连接失败", ms);
+    if (!res.ok) return item("Spotify", "流媒体", "unknown", "", humanizeHttpError(res.error, false), ms);
     const m = res.body.match(/"market"\s*:\s*"([A-Z]{2})"/i)
         || res.body.match(/"country"\s*:\s*"([A-Z]{2})"/i)
         || res.body.match(/spotify\.com\/([a-z]{2})-(?:en|[a-z]{2})\//i);
@@ -512,7 +514,7 @@ async function checkReddit(node) {
     const t0 = Date.now();
     const res = await req("GET", "https://www.reddit.com/", node, 4000);
     const ms = Date.now() - t0;
-    if (!res.ok) return item("Reddit", "流媒体", "unknown", "", res.error || "连接失败", ms);
+    if (!res.ok) return item("Reddit", "流媒体", "unknown", "", humanizeHttpError(res.error, false), ms);
     const m = res.body.match(/country\s*=\s*"([A-Z]{2})"/i) || res.body.match(/"countryCode"\s*:\s*"([A-Z]{2})"/i);
     const loc = cleanCountry(m && m[1]);
     if (res.status === 200) return item("Reddit", "流媒体", "yes", loc, "可达 (HTTP 200)", ms);
@@ -576,12 +578,49 @@ function renderRegionsWeb(data, refCountry, cacheHit) {
 }
 
 function renderNativeHtml(data) {
+    const shortName = (name) => ({
+        "Grok (xAI)": "Grok",
+        "Google 搜索": "Google",
+        "YouTube Premium": "YouTube",
+    }[name] || name);
+
+    const shortStatus = (it) => {
+        const reg = it.region ? ` · ${flagEmoji(it.region)} ${it.region}` : "";
+        const d = String(it.detail || "");
+        if (it.status === "yes") {
+            if (it.name === "Netflix") return `全解锁${reg}`;
+            if (it.name === "Google 搜索") return `直通${reg}`;
+            if (it.name === "ChatGPT") return `全解锁${reg}`;
+            if (it.name === "Spotify") return it.region ? `解锁${reg}` : "可达";
+            if (it.name === "Reddit") return `可达${reg}`;
+            return `解锁${reg}`;
+        }
+        if (it.status === "partial" || it.status === "warn") {
+            if (it.name === "Netflix") return `仅自制${reg}`;
+            if (it.name === "Claude") return `CF 盾${reg}`;
+            if (it.name === "ChatGPT") return `仅 Web${reg}`;
+            return `部分${reg}`;
+        }
+        if (it.status === "no") {
+            if (it.name === "Google 搜索") return "人机验证";
+            if (it.name === "YouTube Premium" && it.region === "CN") return "送中 · CN";
+            if (it.name === "Netflix") {
+                const hm = d.match(/HTTP\s+([\d/]+)/i);
+                return `未解锁${reg}${hm ? ` (${hm[1]})` : ""}`;
+            }
+            if (it.name === "Reddit") return "受限 (403)";
+            return `受限${reg}`;
+        }
+        if (d.includes("CF 节点不通")) return "CF 节点不通";
+        if (d.includes("超时")) return "探测超时";
+        if (d.includes("TLS")) return "TLS 失败";
+        return truncate(d || "不可达", 14);
+    };
+
     const renderSec = (title, items) => {
         const rows = items.map((it) => {
             const c = it.status === "yes" ? "#30D158" : (it.status === "partial" || it.status === "warn") ? "#FF9F0A" : it.status === "no" ? "#FF453A" : "#8E8E93";
-            const st = it.status === "yes" ? "解锁" : it.status === "partial" ? "部分" : it.status === "no" ? "受限" : "未知";
-            const reg = it.region ? ` · ${flagEmoji(it.region)} ${it.region}` : "";
-            return `<div class="r-line"><span class="r-lbl">${esc(it.name)}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">● ${st}${esc(reg)}</span><span class="r-detail">${esc(` · ${it.detail}`)}</span></div>`;
+            return `<div class="r-line"><span style="color:${c}">●</span>&nbsp;<span class="r-name">${esc(shortName(it.name))}</span>&nbsp;&nbsp;<span class="r-val" style="color:${c}">${esc(shortStatus(it))}</span></div>`;
         }).join("");
         return `<div class="r-sec">▮ ${esc(title)}</div>${rows}`;
     };
@@ -589,25 +628,25 @@ function renderNativeHtml(data) {
     const aiItems = data.items.filter((x) => x.group === "AI");
     const streamItems = data.items.filter((x) => x.group !== "AI");
     const yesCount = data.items.filter((x) => x.status === "yes").length;
+    const secSec = (data.totalMs / 1000).toFixed(1);
 
     return [
         `<style>`,
-        `.r-root{font-family:-apple-system,BlinkMacSystemFont;font-size:14px;line-height:1.5;text-align:left;word-break:break-word;padding:8px 0 36px}`,
-        `.r-node{color:#8E8E93;font-size:12px;margin-bottom:4px}`,
-        `.r-score{font-size:20px;font-weight:800;color:#0A84FF;line-height:1.25;margin-bottom:8px}`,
-        `.r-sec{font-size:14px;font-weight:700;color:#0A84FF;margin:12px 0 6px;line-height:1.3}`,
-        `.r-line{margin-bottom:6px;line-height:1.45;font-size:13px}`,
-        `.r-lbl{color:#8E8E93;font-size:12px}`,
+        `.r-root{font-family:-apple-system,BlinkMacSystemFont;font-size:13px;line-height:1.45;text-align:left;word-break:break-word;padding:6px 0 28px}`,
+        `.r-node{color:#8E8E93;font-size:11px;margin-bottom:3px}`,
+        `.r-score{font-size:20px;font-weight:800;color:#0A84FF;line-height:1.2;margin-bottom:6px}`,
+        `.r-sec{font-size:13px;font-weight:700;color:#0A84FF;margin:12px 0 6px;line-height:1.3}`,
+        `.r-line{margin-bottom:5px;line-height:1.4;font-size:13px}`,
+        `.r-name{font-weight:600}`,
         `.r-val{font-weight:600}`,
-        `.r-detail{color:#8E8E93;font-size:12px}`,
-        `.r-foot{font-size:11px;color:#8E8E93;margin-top:12px;line-height:1.4}`,
+        `.r-foot{font-size:11px;color:#8E8E93;margin-top:10px;line-height:1.35}`,
         `</style>`,
         `<div class="r-root">`,
-        `<div class="r-node">节点 · ${esc(truncate(data.node, 36))}</div>`,
+        `<div class="r-node">节点 · ${esc(truncate(data.node, 32))}</div>`,
         `<div class="r-score">${yesCount}/${data.items.length} 解锁</div>`,
-        renderSec("AI 与 Google 过盾", aiItems),
+        renderSec("AI 与 Google", aiItems),
         renderSec("流媒体与社媒", streamItems),
-        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · 11 项限流并发耗时 ${data.totalMs} ms</div>`,
+        `<div class="r-foot">IP 质量体检 Pro v${VERSION} · 11 项 · ${secSec}s</div>`,
         `</div>`,
     ].join("");
 }
@@ -632,6 +671,17 @@ function runWithConcurrency(taskFns, limit) {
     return Promise.all(workers).then(() => results);
 }
 
+function humanizeHttpError(err, isCfSite) {
+    const s = String(err || "").trim();
+    if (!s) return "连接失败";
+    if (/超时|timeout|timed out|Code=-1001/i.test(s)) return "探测超时";
+    if (/Code=-1200|Code=-1202|ssl|tls|cert/i.test(s)) return isCfSite ? "CF 节点不通 (TLS 失败)" : "TLS 握手失败";
+    if (/NSURLErrorDomain|HTTPClient request failed|Code=-100[459]|ECONN|reset|refused|socket|EOF|network/i.test(s)) {
+        return isCfSite ? "CF 节点不通 (节点限制访问 CF 站点)" : "连接被拒/断开";
+    }
+    return truncate(s, 36);
+}
+
 function req(method, url, node, timeout, extraHeaders, body) {
     return new Promise((resolve) => {
         const fn = method === "POST" ? $httpClient.post : $httpClient.get;
@@ -650,7 +700,7 @@ function req(method, url, node, timeout, extraHeaders, body) {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
-                if (error) return resolve({ ok: false, status: 0, body: "", headers: {}, error: String(error).slice(0, 48) });
+                if (error) return resolve({ ok: false, status: 0, body: "", headers: {}, error: String(error).slice(0, 120) });
                 const status = Number((response && (response.status || response.statusCode)) || 0);
                 resolve({
                     ok: true,
