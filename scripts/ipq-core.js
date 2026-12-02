@@ -2,7 +2,7 @@
  * 节点检测 · 核心多源评估引擎
  *
  * 同时服务于：
- * 1) Loon 节点/策略组原生快捷入口：quick-overview / quick-risk
+ * 1) Loon 节点/策略组原生快捷入口：quick-overview / quick-risk / clear-cache
  * 2) Safari 网页工作台 API：basic / types / scores / factors / dnsbl / egress / status
  *
  * 性能与准确度设计：
@@ -10,21 +10,26 @@
  * - Phase 1 出口竞速：5 路 IPv4（3 路非 Cloudflare + IPPure + CF Trace）+ 1 路 IPv6 并发，首个有效 IPv4 返回即刻触发 Phase 2
  * - Phase 2 零排队全并发：11 个实测可用免密钥情报源 + 4 路实时 DoH DNSBL + DoH PTR + RDAP 并发
  * - 统一四维评判标准：IP 性质 + 多库中位加权风控 + 去重风险特征 + 实时黑名单，消除单源波动与重复扣分
- * - 会话快照缓存：网页会话 90s 共享；原生弹窗跨视图（概览 ↔ 详情）30s 复用同节点快照
+ * - 持久化节点缓存：同节点首次检测后持久化保存核心结果，综合概览与风险详情共享本地缓存直接读取，并支持单节点/全量清除；网页会话 90s 共享
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.3
+ * @Version: 1.1.4
  */
 
 "use strict";
 
-const VERSION = "1.1.3";
+const VERSION = "1.1.4";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const QUICK_CACHE_KEY = "myloon.ipq.quick";
+const NODE_CORE_CACHE_KEY = "myloon.ipq.nodeCache.core";
+const NODE_MEDIA_CACHE_KEY = "myloon.ipq.nodeCache.media";
+const CLEAR_ARM_KEY = "myloon.ipq.clearAllArm";
+const MEDIA_CACHE_KEY = "myloon.ipq.media";
+const MAX_CACHED_NODES = 80;
+const CLEAR_ALL_CONFIRM_MS = 20 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
-const QUICK_CROSSVIEW_TTL_MS = 30 * 1000;
 const HARD_DEADLINE_QUICK_MS = 3400;
 const HARD_DEADLINE_WEB_MS = 3800;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
@@ -68,6 +73,7 @@ const WEB_MODULES = {
 const QUICK_MODULES = {
     "quick-overview": "节点检测 · 综合概览",
     "quick-risk": "节点检测 · 风险详情",
+    "clear-cache": "节点检测 · 清除缓存",
 };
 
 const startedAt = Date.now();
@@ -98,7 +104,110 @@ async function main() {
     if (isWebRequest) {
         return handleWebModule();
     }
+    if (mode === "clear-cache") {
+        return handleClearCache();
+    }
     return handleQuickNative();
+}
+
+function handleClearCache() {
+    const envParams = typeof $environment !== "undefined" && $environment && $environment.params
+        ? $environment.params
+        : {};
+    const node = String(envParams.node || "").trim();
+    const coreMap = readNodeCacheMap(NODE_CORE_CACHE_KEY);
+    const mediaMap = readNodeCacheMap(NODE_MEDIA_CACHE_KEY);
+    const allNodes = new Set([...Object.keys(coreMap), ...Object.keys(mediaMap)]);
+
+    const clearAllCaches = () => {
+        deleteStoreKey(NODE_CORE_CACHE_KEY);
+        deleteStoreKey(NODE_MEDIA_CACHE_KEY);
+        deleteStoreKey(QUICK_CACHE_KEY);
+        deleteStoreKey(CORE_CACHE_KEY);
+        deleteStoreKey(MEDIA_CACHE_KEY);
+        deleteStoreKey(CLEAR_ARM_KEY);
+    };
+
+    if (!node) {
+        const total = allNodes.size;
+        clearAllCaches();
+        return $done({
+            title: total > 0 ? "已清空全部缓存" : "暂无缓存数据",
+            content: total > 0
+                ? `已清除全部 ${total} 个节点的本地检测缓存（含综合概览、风险详情与 AI / 流媒体记录）。`
+                : "当前没有任何已保存的节点检测缓存。",
+            icon: "trash",
+            "title-color": total > 0 ? "#30D158" : "#8E8E93",
+        });
+    }
+
+    const hadCore = Object.prototype.hasOwnProperty.call(coreMap, node);
+    const hadMedia = Object.prototype.hasOwnProperty.call(mediaMap, node);
+    if (hadCore || hadMedia) {
+        const clearedItems = [];
+        if (hadCore) {
+            delete coreMap[node];
+            writeNodeCacheMap(NODE_CORE_CACHE_KEY, coreMap);
+            clearedItems.push("综合概览与风险");
+        }
+        if (hadMedia) {
+            delete mediaMap[node];
+            writeNodeCacheMap(NODE_MEDIA_CACHE_KEY, mediaMap);
+            clearedItems.push("AI 与流媒体");
+        }
+        const legacyQuick = readJsonStore(QUICK_CACHE_KEY);
+        if (legacyQuick && legacyQuick.node === node) deleteStoreKey(QUICK_CACHE_KEY);
+
+        const remaining = new Set([...Object.keys(coreMap), ...Object.keys(mediaMap)]).size;
+        if (remaining > 0) {
+            writeJsonStore(CLEAR_ARM_KEY, { at: Date.now() });
+        } else {
+            deleteStoreKey(CLEAR_ARM_KEY);
+        }
+        const lines = [
+            `节点：${truncate(node, 36)}`,
+            `已清除：${clearedItems.join("、")}`,
+            remaining > 0
+                ? `其余已缓存节点：${remaining} 个（20 秒内再点一次可清空全部，或在插件详情页直接清空）`
+                : "全部节点缓存均已清空。",
+        ];
+        return $done({
+            title: "已清除当前节点缓存",
+            content: lines.join("\n"),
+            icon: "trash",
+            "title-color": "#30D158",
+        });
+    }
+
+    if (allNodes.size === 0) {
+        clearAllCaches();
+        return $done({
+            title: "暂无缓存数据",
+            content: `节点「${truncate(node, 28)}」及其他节点当前均无本地缓存。`,
+            icon: "trash",
+            "title-color": "#8E8E93",
+        });
+    }
+
+    const arm = readJsonStore(CLEAR_ARM_KEY);
+    if (arm && (Date.now() - Number(arm.at || 0) <= CLEAR_ALL_CONFIRM_MS)) {
+        const total = allNodes.size;
+        clearAllCaches();
+        return $done({
+            title: "已清空全部缓存",
+            content: `已清除全部 ${total} 个节点的本地检测缓存（含综合概览、风险详情与 AI / 流媒体记录）。`,
+            icon: "trash",
+            "title-color": "#30D158",
+        });
+    }
+
+    writeJsonStore(CLEAR_ARM_KEY, { at: Date.now() });
+    return $done({
+        title: "本节点暂无缓存",
+        content: `节点「${truncate(node, 28)}」目前没有缓存，其余共缓存 ${allNodes.size} 个节点。\n20 秒内再次点按「清除缓存」可清空全部节点缓存；也可在插件详情页直接点按清空。`,
+        icon: "trash",
+        "title-color": "#FF9F0A",
+    });
 }
 
 async function handleQuickNative() {
@@ -115,33 +224,27 @@ async function handleQuickNative() {
         });
     }
 
-    // 仅在 30 秒内切换同节点的「综合概览 ↔ 风险详情」时复用快照，保证两视图完全一致；
-    // 重复点击同一入口始终执行实时新测。
+    // 同一节点首次检测后持久化保存核心结果；综合概览与风险详情共享该节点缓存，下次直接读取。
     let report = null;
-    let reusedSnapshot = false;
-    const cached = readJsonStore(QUICK_CACHE_KEY);
-    if (
-        cached
-        && cached.node === node
-        && cached.report
-        && cached.quickMode !== quickMode
-        && (Date.now() - Number(cached.savedAt || 0) <= QUICK_CROSSVIEW_TTL_MS)
-    ) {
-        report = cached.report;
-        reusedSnapshot = true;
+    let cacheMeta = { hit: false, savedAt: 0 };
+    const nodeCache = readNodeCacheMap(NODE_CORE_CACHE_KEY);
+    const entry = nodeCache[node];
+    if (entry && entry.report && isIPv4(entry.report.ip)) {
+        report = entry.report;
+        cacheMeta = { hit: true, savedAt: Number(entry.savedAt || report.collectedAt || Date.now()) };
     }
 
     if (!report) {
         report = await collectFullReport(node, { quick: true, nodeInfo: envParams.nodeInfo });
+        const savedAt = report.collectedAt || Date.now();
+        writeNodeCacheEntry(NODE_CORE_CACHE_KEY, node, {
+            savedAt,
+            report: compactCoreReport(report),
+        });
+        cacheMeta = { hit: false, savedAt };
     }
-    writeJsonStore(QUICK_CACHE_KEY, {
-        node,
-        quickMode,
-        savedAt: report.collectedAt || Date.now(),
-        report,
-    });
 
-    const html = renderNativeHtml(report, quickMode, reusedSnapshot);
+    const html = renderNativeHtml(report, quickMode, cacheMeta);
     $done({
         title: "\u200B",
         htmlMessage: html,
@@ -218,12 +321,19 @@ async function handleWebModule() {
 
     if (!report) {
         report = await collectFullReport(session.node, { quick: false, nodeInfo: session.nodeInfo });
+        const savedAt = report.collectedAt || Date.now();
         writeJsonStore(CORE_CACHE_KEY, {
             sessionId: session.id,
             node: session.node,
-            savedAt: Date.now(),
+            savedAt,
             report,
         });
+        if (isIPv4(report.ip)) {
+            writeNodeCacheEntry(NODE_CORE_CACHE_KEY, session.node, {
+                savedAt,
+                report: compactCoreReport(report),
+            });
+        }
     }
 
     const rendered = renderWebModule(report, mod, maskIP, cacheHit);
@@ -2043,11 +2153,13 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
     return { html, text };
 }
 
-function renderNativeHtml(report, quickMode, reusedSnapshot) {
+function renderNativeHtml(report, quickMode, cacheMeta) {
     const id = report.identity;
     const v = report.verdict;
     const d = report.dnsbl;
     const isRiskOnly = quickMode === "quick-risk";
+    const isCacheHit = typeof cacheMeta === "boolean" ? cacheMeta : Boolean(cacheMeta && cacheMeta.hit);
+    const savedAt = cacheMeta && typeof cacheMeta === "object" ? Number(cacheMeta.savedAt || report.collectedAt || 0) : 0;
 
     const kv = (label, valueHtml) =>
         `<div class="r-line"><span class="r-lbl">${esc(label)}</span>&nbsp;&nbsp;<span class="r-val">${valueHtml}</span></div>`;
@@ -2169,6 +2281,9 @@ function renderNativeHtml(report, quickMode, reusedSnapshot) {
         ? `${id.locationLabel} · 定位有分歧`
         : id.locationLabel;
     const secSec = (report.timing.totalMs / 1000).toFixed(1);
+    const footTiming = isCacheHit
+        ? `本地缓存 (${formatCacheTime(savedAt)})`
+        : `实测 ${secSec}s · 已存缓存`;
 
     const bodySections = isRiskOnly
         ? [
@@ -2216,7 +2331,7 @@ function renderNativeHtml(report, quickMode, reusedSnapshot) {
         `<div class="r-loc">${esc(locLine)}</div>`,
         asnLine ? `<div class="r-asn">${esc(asnLine)}</div>` : "",
         bodySections.join(""),
-        `<div class="r-foot">节点检测 v${VERSION} · 数据可信度${esc(v.confidence.label)} · ${reusedSnapshot ? "复用快照" : `${secSec}s`}</div>`,
+        `<div class="r-foot">节点检测 v${VERSION} · 数据可信度${esc(v.confidence.label)} · ${esc(footTiming)}</div>`,
         `</div>`,
     ].join("");
 }
@@ -2540,6 +2655,68 @@ function readJsonStore(key) {
 
 function writeJsonStore(key, obj) {
     try { $persistentStore.write(JSON.stringify(obj), key); } catch (_) {}
+}
+
+function deleteStoreKey(key) {
+    try {
+        const ok = $persistentStore.write(undefined, key);
+        if (ok === false) $persistentStore.write("", key);
+    } catch (_) {
+        try { $persistentStore.write("", key); } catch (__) {}
+    }
+}
+
+function readNodeCacheMap(key) {
+    const stored = readJsonStore(key);
+    if (!stored || typeof stored !== "object" || !stored.nodes || typeof stored.nodes !== "object") {
+        return {};
+    }
+    return stored.nodes;
+}
+
+function writeNodeCacheMap(key, nodes) {
+    const keys = Object.keys(nodes || {});
+    if (!keys.length) {
+        deleteStoreKey(key);
+        return;
+    }
+    if (keys.length > MAX_CACHED_NODES) {
+        keys.sort((a, b) => Number((nodes[a] && nodes[a].savedAt) || 0) - Number((nodes[b] && nodes[b].savedAt) || 0));
+        const dropCount = keys.length - MAX_CACHED_NODES;
+        for (let i = 0; i < dropCount; i += 1) {
+            delete nodes[keys[i]];
+        }
+    }
+    writeJsonStore(key, { version: 1, nodes });
+}
+
+function writeNodeCacheEntry(key, node, entry) {
+    if (!node) return;
+    const nodes = readNodeCacheMap(key);
+    nodes[node] = entry;
+    writeNodeCacheMap(key, nodes);
+}
+
+function compactCoreReport(report) {
+    if (!report || typeof report !== "object") return report;
+    const compactAudit = report.audit && typeof report.audit === "object"
+        ? {
+            okCount: report.audit.okCount,
+            totalCount: report.audit.totalCount,
+            phase1Ms: report.audit.phase1Ms,
+            totalMs: report.audit.totalMs,
+            failList: Array.isArray(report.audit.failList) ? report.audit.failList : [],
+        }
+        : report.audit;
+    return Object.assign({}, report, { audit: compactAudit });
+}
+
+function formatCacheTime(ts) {
+    const n = Number(ts || 0);
+    if (!Number.isFinite(n) || n <= 0) return "已保存";
+    const d = new Date(n);
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function queryValue(url, key) {

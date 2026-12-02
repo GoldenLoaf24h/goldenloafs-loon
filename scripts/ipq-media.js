@@ -7,18 +7,20 @@
  *
  * 11 项核心服务限流并发执行（默认并发 4，避免单代理隧道 TLS 握手拥塞；覆盖 Claude、ChatGPT、Gemini、Grok、Google 过盾、
  * Netflix 全剧/自制分级、YouTube Premium、Disney+、TikTok、Spotify、Reddit），
- * 并在同会话下缓存 90s，使 media 与 regions 共享一次探测。
+ * 原生快捷检测按节点持久化缓存，同节点下次直接读取不重复请求；网页会话下共享 90s 缓存。
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.2
+ * @Version: 1.1.3
  */
 
 "use strict";
 
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
 const MEDIA_CACHE_KEY = "myloon.ipq.media";
+const NODE_MEDIA_CACHE_KEY = "myloon.ipq.nodeCache.media";
+const MAX_CACHED_NODES = 80;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
@@ -76,8 +78,26 @@ async function handleNative() {
             icon: "network.slash",
         });
     }
-    const data = await collectMediaSuite(node);
-    const html = renderNativeHtml(data);
+    let data = null;
+    let cacheMeta = { hit: false, savedAt: 0, cached: false };
+    const nodeCache = readNodeCacheMap(NODE_MEDIA_CACHE_KEY);
+    const entry = nodeCache[node];
+    if (entry && entry.data && Array.isArray(entry.data.items) && entry.data.items.length > 0) {
+        data = entry.data;
+        cacheMeta = { hit: true, savedAt: Number(entry.savedAt || Date.now()), cached: true };
+    }
+
+    if (!data) {
+        data = await collectMediaSuite(node);
+        const hasResolved = Array.isArray(data.items) && data.items.some((x) => x.status !== "unknown");
+        const savedAt = Date.now();
+        if (hasResolved) {
+            writeNodeCacheEntry(NODE_MEDIA_CACHE_KEY, node, { savedAt, data });
+        }
+        cacheMeta = { hit: false, savedAt, cached: hasResolved };
+    }
+
+    const html = renderNativeHtml(data, cacheMeta);
     const aiYes = data.items.filter((x) => x.group === "AI" && x.status === "yes").length;
     $done({
         title: "\u200B",
@@ -129,12 +149,16 @@ async function handleWeb() {
 
     if (!data) {
         data = await collectMediaSuite(session.node);
+        const savedAt = Date.now();
         writeJsonStore(MEDIA_CACHE_KEY, {
             sessionId: session.id,
             node: session.node,
-            savedAt: Date.now(),
+            savedAt,
             data,
         });
+        if (Array.isArray(data.items) && data.items.some((x) => x.status !== "unknown")) {
+            writeNodeCacheEntry(NODE_MEDIA_CACHE_KEY, session.node, { savedAt, data });
+        }
     }
 
     let refCountry = data.refCountry || "";
@@ -577,7 +601,7 @@ function renderRegionsWeb(data, refCountry, cacheHit) {
     return { html, text };
 }
 
-function renderNativeHtml(data) {
+function renderNativeHtml(data, cacheMeta) {
     const shortName = (name) => ({
         "Grok (xAI)": "Grok",
         "Google 搜索": "Google",
@@ -637,6 +661,14 @@ function renderNativeHtml(data) {
     if (unkCount > 0) headlineParts.push(`未响应 ${unkCount} 项`);
     const headline = yesCount === data.items.length ? `全部 ${yesCount} 项已解锁` : headlineParts.join(" · ");
     const secSec = (data.totalMs / 1000).toFixed(1);
+    const isCacheHit = Boolean(cacheMeta && cacheMeta.hit);
+    const savedAt = cacheMeta ? Number(cacheMeta.savedAt || 0) : 0;
+    const savedOk = cacheMeta ? Boolean(cacheMeta.cached) : false;
+    const footTiming = isCacheHit
+        ? `本地缓存 (${formatCacheTime(savedAt)})`
+        : savedOk
+            ? `实测 ${secSec}s · 已存缓存`
+            : `实测 ${secSec}s · 未响应未缓存`;
 
     return [
         `<style>`,
@@ -654,7 +686,7 @@ function renderNativeHtml(data) {
         `<div class="r-score">${esc(headline)}</div>`,
         renderSec("AI 与 Google", aiItems),
         renderSec("流媒体与社媒", streamItems),
-        `<div class="r-foot">节点检测 v${VERSION} · 耗时 ${secSec}s</div>`,
+        `<div class="r-foot">节点检测 v${VERSION} · ${esc(footTiming)}</div>`,
         `</div>`,
     ].join("");
 }
@@ -754,6 +786,34 @@ function truncate(s, n) { const t = String(s || ""); return t.length > n ? `${t.
 function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function readJsonStore(k) { try { const r = $persistentStore.read(k); return r ? JSON.parse(r) : null; } catch (_) { return null; } }
 function writeJsonStore(k, v) { try { $persistentStore.write(JSON.stringify(v), k); } catch (_) {} }
+function readNodeCacheMap(key) {
+    const stored = readJsonStore(key);
+    if (!stored || typeof stored !== "object" || !stored.nodes || typeof stored.nodes !== "object") {
+        return {};
+    }
+    return stored.nodes;
+}
+function writeNodeCacheEntry(key, node, entry) {
+    if (!node) return;
+    const nodes = readNodeCacheMap(key);
+    nodes[node] = entry;
+    const keys = Object.keys(nodes);
+    if (keys.length > MAX_CACHED_NODES) {
+        keys.sort((a, b) => Number((nodes[a] && nodes[a].savedAt) || 0) - Number((nodes[b] && nodes[b].savedAt) || 0));
+        const dropCount = keys.length - MAX_CACHED_NODES;
+        for (let i = 0; i < dropCount; i += 1) {
+            delete nodes[keys[i]];
+        }
+    }
+    writeJsonStore(key, { version: 1, nodes });
+}
+function formatCacheTime(ts) {
+    const n = Number(ts || 0);
+    if (!Number.isFinite(n) || n <= 0) return "已保存";
+    const d = new Date(n);
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function queryValue(url, key) {
     const q = String(url || "").split("?")[1] || "";
     const parts = q.split("&");

@@ -8,11 +8,12 @@
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/IPQuality-Pro.lpx)
 
-基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 重构的节点质量检测插件。Loon 节点菜单提供「综合概览」「风险详情」「AI 与流媒体」三个原生检测选项，以及「网页工作台」入口。现有订阅地址为 `IPQuality-Pro.lpx`。
+基于 [`MaYIHEI/paperclip`](https://github.com/MaYIHEI/paperclip/tree/main/loon/ipquality-web-test) 重构的节点质量检测插件。Loon 节点菜单提供「综合概览」「风险详情」「AI 与流媒体」三个原生检测选项，以及「网页工作台」与「清除缓存」入口。现有订阅地址为 `IPQuality-Pro.lpx`。
 
+- **节点本地持久化缓存与清除**：通过 Loon `$persistentStore`（独立键 `myloon.ipq.nodeCache.core`、`myloon.ipq.nodeCache.media`，最多保留最近 80 个节点，不触碰其他插件数据）保存同一节点首次检测结果。同一节点再次点击「综合概览」「风险详情」「AI 与流媒体」时直接读取本地缓存，不再重复发起网络请求，并在底部注明缓存时间；「综合概览」与「风险详情」共享同节点核心缓存，全项超时的流媒体结果不会写入缓存。长按节点点击「节点检测 · 清除缓存」会先清除当前节点缓存，20 秒内再点一次可清空全部节点缓存；在插件详情页直接运行「节点检测 · 清除缓存」可直接一键清空全部缓存，也可在 Loon「数据持久化」中手动删除对应键。
 - **网页工作台**采用固定日间配色，地球背景由深蓝灰过渡到白色。检测面板默认占屏幕高度的 70%，拖动上沿可向上展开或向下收起。地球在面板后自转，检测到估算坐标时转向出口。圆环弧长与分数同步增长，柱形与折线进入视野后播放。隐藏 IP 与复制报告位于面板底部。地球地形与海岸数据内置，动画遵循系统的减少动态效果设置。[Natural Earth 地形数据](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-shaded-relief/)
 
-- **统一四维评判标准**：综合风险（0–100，越低越干净）由四个有界维度统一加权计算——IP 性质与归属（35%）、多库评分中位+均值平滑共识（30%）、去重风险特征（20%，合并代理/VPN、机房、滥用/机器人、Tor 四类不重复扣分）与实时黑名单（15%，超时标为“未检测”且不伪装为洁净）；原生弹窗切换「综合概览 ↔ 风险详情」在 30 秒内自动复用同节点快照，避免多出口池（如 Cloudflare Workers）下同节点评分大幅跳变。
+- **统一四维评判标准**：综合风险（0–100，越低越干净）由四个有界维度统一加权计算——IP 性质与归属（35%）、多库评分中位+均值平滑共识（30%）、去重风险特征（20%，合并代理/VPN、机房、滥用/机器人、Tor 四类不重复扣分）与实时黑名单（15%，超时标为“未检测”且不伪装为洁净）；同节点「综合概览」与「风险详情」共享持久化快照，避免多出口池（如 Cloudflare Workers）下同节点评分来回跳变。
 - **直观中文展示**：原生弹窗与网页端统一展示等级、综合风险分、数据可信度与直白中文风险结论（如“多家标记为代理”“无滥用记录”“全部洁净”），去除 `VPN(1/3)`、`4/4`、`10/13` 等抽象分数比值；入口地名精简展示避免截断。
 - **架构提速**：移除上游每次点击先从 GitHub 拉取 123 KB 远程脚本的开销；核心、媒体、测速、网络拆分为 5 个独立脚本（`scripts/ipq-*.js`），直接由 Loon 本地缓存执行。同会话下核心采集缓存 90 秒，Safari 网页端 7 个核心面板（`basic`、`types`、`scores`、`factors`、`dnsbl`、`egress`、`status`）共享一次采集，其余 6 面板缓存命中仅 ~1ms；媒体与地区一致性同样共享 90 秒缓存。
 - **多源交叉验证**：Phase 1 并发 5 路 IPv4（含 ipify / ident.me / AWS checkip 三路非 Cloudflare 探测，避免 CF Workers 节点回环失败）+ 1 路 IPv6 出口竞速，首个有效 IPv4 返回即触发 Phase 2 全并发采集，覆盖 IPinfo（带 `/json` 限流兜底）、ipquery、proxycheck、ip-api、ip968、IP2Location、Scamalytics、IPPure、Cloudflare Trace、RDAP RIR、StopForumSpam，以及经阿里国内 DoH（`223.5.5.5/resolve`）直连查询的 PTR 反解与 4 路实时 DNSBL（SpamCop / Barracuda / DroneBL / PSBL，不受海外 DoH 阻断或 `DNS-Guard.lpx` 影响）。
