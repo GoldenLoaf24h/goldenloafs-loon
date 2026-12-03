@@ -18,7 +18,7 @@
 
 "use strict";
 
-const VERSION = "2.1.0";
+const VERSION = "2.1.1";
 const ALGO_VERSION = 2;
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -656,7 +656,23 @@ function parseProxycheckV3(json, expectedIp) {
 }
 
 function parseRipeRir(json) {
-    if (!json || typeof json !== "object" || !json.data || !Array.isArray(json.data.rirs)) return null;
+    if (!json || typeof json !== "object" || !json.data) return null;
+    if (Array.isArray(json.data.located_resources) && json.data.located_resources.length > 0) {
+        const entry = json.data.located_resources.find((e) => e && cleanCountry(e.location)) || json.data.located_resources[0];
+        const country = cleanCountry(entry && entry.location);
+        const cidr = cleanStr(entry && entry.resource);
+        if (!country && !cidr) return null;
+        return {
+            country,
+            rir: "RIR",
+            name: "RIPEstat 权威注册库",
+            handle: "",
+            type: "RIR",
+            cidr,
+            range: "",
+        };
+    }
+    if (!Array.isArray(json.data.rirs)) return null;
     const entry = json.data.rirs[0];
     if (!entry) return null;
     const country = cleanCountry(entry.country);
@@ -888,28 +904,47 @@ async function collectFullReport(node, opts) {
     const phase2Map = {
         ipinfo: timedRequest("IPinfo", "GET", {
             url: `https://ipinfo.io/widget/demo/${encodedIp}`,
-            timeout: Math.min(p2Timeout, 4000),
+            timeout: Math.min(p2Timeout, 3600),
             headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
         }, telemetry).then((r) => {
             const parsed = parseIpinfoWidget(r);
             if (parsed) return parsed;
             const leftMs = deadline - Date.now();
-            if (leftMs < 1100) return null;
-            return timedRequest("IPinfo-json", "GET", {
-                url: `https://ipinfo.io/${encodedIp}/json`,
-                timeout: Math.min(2800, leftMs),
-                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            if (leftMs < 1200) return null;
+            if (r.status >= 400) {
+                return timedRequest("IPinfo-json", "GET", {
+                    url: `https://ipinfo.io/${encodedIp}/json`,
+                    timeout: Math.min(3000, leftMs),
+                    headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+                }, telemetry).then((r2) => {
+                    const basic = parseIpinfoBasic(r2);
+                    if (basic) return basic;
+                    const left2 = deadline - Date.now();
+                    if (left2 < 1200) return null;
+                    return timedRequest("IPinfo-node", "GET", {
+                        url: `https://ipinfo.io/widget/demo/${encodedIp}`,
+                        node,
+                        timeout: Math.min(3000, left2),
+                        headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
+                    }, telemetry).then(parseIpinfoWidget);
+                });
+            }
+            return timedRequest("IPinfo-node", "GET", {
+                url: `https://ipinfo.io/widget/demo/${encodedIp}`,
+                node,
+                timeout: Math.min(3200, leftMs),
+                headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
             }, telemetry).then((r2) => {
-                const basic = parseIpinfoBasic(r2);
-                if (basic) return basic;
+                const parsed2 = parseIpinfoWidget(r2);
+                if (parsed2) return parsed2;
                 const left2 = deadline - Date.now();
-                if (left2 < 1000) return null;
-                return timedRequest("IPinfo-node", "GET", {
-                    url: `https://ipinfo.io/widget/demo/${encodedIp}`,
+                if (left2 < 1200) return null;
+                return timedRequest("IPinfo-json", "GET", {
+                    url: `https://ipinfo.io/${encodedIp}/json`,
                     node,
-                    timeout: Math.min(2400, left2),
-                    headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
-                }, telemetry).then(parseIpinfoWidget);
+                    timeout: Math.min(2800, left2),
+                    headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+                }, telemetry).then(parseIpinfoBasic);
             });
         }),
 
@@ -1000,19 +1035,30 @@ async function collectFullReport(node, opts) {
         }),
 
         rdap: timedRequest("RIPEstat-RIR", "GET", {
-            url: `https://stat.ripe.net/data/rir/data.json?resource=${encodedIp}`,
-            timeout: rem(4200, 1400),
+            url: `https://stat.ripe.net/data/rir-stats-country/data.json?resource=${encodedIp}`,
+            timeout: rem(4600, 1600),
             headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
             const parsed = r.ok ? parseRipeRir(safeJson(r.body)) : null;
             if (parsed && parsed.country) return parsed;
             const leftMs = deadline - Date.now();
-            if (leftMs < 1200) return parsed;
-            return timedRequest("RDAP", "GET", {
-                url: `https://rdap.org/ip/${encodedIp}`,
-                timeout: Math.min(3000, leftMs),
-                headers: { "User-Agent": IPPURE_UA, Accept: "application/rdap+json, application/json" },
-            }, telemetry).then((r2) => (r2.ok ? (parseRdap(safeJson(r2.body)) || parsed) : parsed));
+            if (leftMs < 1300) return parsed;
+            return timedRequest("RIPEstat-direct", "GET", {
+                url: `https://stat.ripe.net/data/rir-stats-country/data.json?resource=${encodedIp}`,
+                node: "DIRECT",
+                timeout: Math.min(3200, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((r2) => {
+                const parsed2 = r2.ok ? parseRipeRir(safeJson(r2.body)) : null;
+                if (parsed2 && parsed2.country) return parsed2;
+                const left2 = deadline - Date.now();
+                if (left2 < 1400) return parsed2 || parsed;
+                return timedRequest("RDAP", "GET", {
+                    url: `https://rdap.org/ip/${encodedIp}`,
+                    timeout: Math.min(3400, left2),
+                    headers: { "User-Agent": IPPURE_UA, Accept: "application/rdap+json, application/json" },
+                }, telemetry).then((r3) => (r3.ok ? (parseRdap(safeJson(r3.body)) || parsed2 || parsed) : (parsed2 || parsed)));
+            });
         }),
 
         ptr: timedRequest("DoH-PTR", "GET", {
@@ -1121,7 +1167,7 @@ async function collectFullReport(node, opts) {
         p1Count + p2Keys.indexOf("rdap"),
         p1Count + p2Keys.indexOf("entrance"),
     ]);
-    const [cfTrace, ippureRes, ipifyRes, identRes, awsRes, ipv6Res, ...p2Values] = await settleWithinWindow(allPromises, allDefaults, p2BarrierMs, optionalIndices, 280);
+    const [cfTrace, ippureRes, ipifyRes, identRes, awsRes, ipv6Res, ...p2Values] = await settleWithinWindow(allPromises, allDefaults, p2BarrierMs, optionalIndices, 450);
 
     const raw = { loonLocal };
     p2Keys.forEach((k, idx) => { raw[k] = p2Values[idx]; });
@@ -2595,7 +2641,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
 
     const a = report.audit;
     const reqRows = a.requests.map((r) =>
-        `<tr><td>${esc(r.name)}</td><td>${r.ok ? `<span class="ipq-txt-ok">HTTP ${r.status}</span>` : `<span class="ipq-txt-bad">${esc(r.error || `HTTP ${r.status}`)}</span>`}</td><td>${r.ms} ms</td></tr>`
+        `<tr><td>${esc(r.name)}</td><td>${r.ok ? `<span class="ipq-txt-ok">HTTP ${r.status}</span>` : r.neutral ? `<span class="ipq-txt-muted">${esc(r.error)}</span>` : `<span class="ipq-txt-bad">${esc(r.error || `HTTP ${r.status}`)}</span>`}</td><td>${r.ms} ms</td></tr>`
     ).join("");
     const html = [
         `<div class="ipq-kpi-grid">`,
@@ -2893,6 +2939,23 @@ function settleWithinWindow(promises, defaults, windowMs, optionalIndices, grace
     });
 }
 
+function humanizeCoreError(name, errStr) {
+    const s = String(errStr || "").trim();
+    if (name === "ipify-v6") {
+        if (!s || /超时|timeout|timed out|Code=1\b|Code=-100[13459]|LNHTTPClientDomain|NSURLErrorDomain|HTTPClient request failed|ENETUNREACH|EHOSTUNREACH|ECONN|reset|refused|socket|EOF|network|cannot find host/i.test(s)) {
+            return "无 IPv6 出口";
+        }
+    }
+    if (!s) return "请求失败";
+    if (/超时|timeout|timed out|Code=1\b|Code=-1001/i.test(s)) return "超时";
+    if (/Code=-1200|Code=-1202|ssl|tls|cert/i.test(s)) return "TLS 失败";
+    if (/Code=-1003|cannot find host|ENOTFOUND|dns/i.test(s)) return "DNS 失败";
+    if (/LNHTTPClientDomain|NSURLErrorDomain|HTTPClient request failed|Code=-100[459]|ECONN|reset|refused|socket|EOF|network|offline/i.test(s)) {
+        return "连接失败";
+    }
+    return s.length > 24 ? `${s.slice(0, 23)}…` : s;
+}
+
 function timedRequestCore(name, method, options, telemetry) {
     const t0 = Date.now();
     return new Promise((resolve) => {
@@ -2903,8 +2966,9 @@ function timedRequestCore(name, method, options, telemetry) {
             if (settled) return;
             settled = true;
             const ms = Date.now() - t0;
-            telemetry.push({ name, ok: false, status: 0, ms, error: "超时" });
-            resolve({ ok: false, status: 0, ms, body: "", headers: {}, error: "超时" });
+            const label = name === "ipify-v6" ? "无 IPv6 出口" : "超时";
+            telemetry.push({ name, ok: false, neutral: name === "ipify-v6", status: 0, ms, error: label });
+            resolve({ ok: false, status: 0, ms, body: "", headers: {}, error: label });
         }, guardMs);
 
         try {
@@ -2916,8 +2980,9 @@ function timedRequestCore(name, method, options, telemetry) {
                 const status = Number((response && (response.status || response.statusCode)) || 0);
                 if (error) {
                     const errStr = String(error);
-                    telemetry.push({ name, ok: false, status, ms, error: errStr.slice(0, 48) });
-                    return resolve({ ok: false, status, ms, body: "", headers: {}, error: errStr });
+                    const label = humanizeCoreError(name, errStr);
+                    telemetry.push({ name, ok: false, neutral: name === "ipify-v6" && label === "无 IPv6 出口", status, ms, error: label });
+                    return resolve({ ok: false, status, ms, body: "", headers: {}, error: label });
                 }
                 const ok = status >= 200 && status < 300;
                 telemetry.push({ name, ok, status, ms, error: ok ? "" : `HTTP ${status}` });
@@ -2936,8 +3001,9 @@ function timedRequestCore(name, method, options, telemetry) {
             clearTimeout(timer);
             const ms = Math.max(1, Date.now() - t0);
             const errStr = err && err.message ? err.message : String(err);
-            telemetry.push({ name, ok: false, status: 0, ms, error: errStr.slice(0, 48) });
-            resolve({ ok: false, status: 0, ms, body: "", headers: {}, error: errStr });
+            const label = humanizeCoreError(name, errStr);
+            telemetry.push({ name, ok: false, neutral: name === "ipify-v6" && label === "无 IPv6 出口", status: 0, ms, error: label });
+            resolve({ ok: false, status: 0, ms, body: "", headers: {}, error: label });
         }
     });
 }
