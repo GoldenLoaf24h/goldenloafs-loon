@@ -9,7 +9,7 @@
 | [Game.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Game.list) | `Game` |
 | [GitHub-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/GitHub-Extra.list) | `GitHub` |
 | [Telegram-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Telegram-Extra.list) | `Telegram` |
-| [YouTube-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list) | `YouTube` |
+| [YouTube-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/YouTube-Extra.list) | `海外流媒体` |
 | [Google-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Google-Extra.list) | `Google` |
 | [ChatGPT.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/ChatGPT.list) | `ChatGPT` |
 | [Gemini.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Gemini.list) | `Gemini` |
@@ -17,6 +17,7 @@
 | [AI.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/AI.list) | `AI` |
 | [Media.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list) | `海外流媒体` |
 | [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `时延优选` |
+| [Direct-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Direct-Extra.list) | `DIRECT` |
 
 GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
 

@@ -1,0 +1,16 @@
+# NAME: Direct-Extra
+# DESCRIPTION: 自维护国内直连补充（高校、政务、.cn 后缀与国内长尾直连例外；需放在 GFW/海外专用规则之后）
+# UPDATED: 2026-12-03
+# TOTAL: 8
+
+# 高校与校园服务
+DOMAIN-SUFFIX,szut.edu.cn
+DOMAIN-SUFFIX,edu.cn
+DOMAIN-SUFFIX,ac.cn
+
+# 政务与国内公共顶级后缀
+DOMAIN-SUFFIX,gov.cn
+DOMAIN-SUFFIX,mil.cn
+DOMAIN-SUFFIX,com.cn
+DOMAIN-SUFFIX,org.cn
+DOMAIN-SUFFIX,cn

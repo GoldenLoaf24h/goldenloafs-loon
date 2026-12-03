@@ -3,24 +3,25 @@
  *
  * 优先采用 Cloudflare 443 边缘节点，不可达（如 CF Workers 节点或线路受限）时自动切换非 CF 备选端点：
  * 1) 并发探测 Cloudflare 443 与 Google 204 首包延迟，按连通性选路并计算抖动
- * 2) 自适应二进制下载：先测 256 KB，高速节点自动升级 1 MB；主链路失败自动回退非 CF 镜像
- * 3) 自适应上传：先测 128 KB，高速节点自动升级 384 KB；主链路失败自动回退非 CF 端点
+ * 2) 自适应二进制下载：先测 128 KB，高速节点自动升级 512 KB / 1 MB；主链路失败自动回退 Google Edge / Fastly
+ * 3) 自适应上传：先测 64 KB，高速节点自动升级 256 KB；主链路失败自动回退 Google Edge / httpbingo / httpbin
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.3
+ * @Version: 1.2.0
  */
 
 "use strict";
 
-const VERSION = "1.1.3";
+const VERSION = "1.2.0";
 const SESSION_KEY = "myloon.ipq.session";
 const SESSION_TTL_MS = 30 * 60 * 1000;
-const TOTAL_BUDGET_MS = 10500;
+const TOTAL_BUDGET_MS = 15500;
 const TTFB_TIMEOUT_MS = 2600;
-const SMALL_DL_BYTES = 262144;
+const SMALL_DL_BYTES = 131072;
+const MED_DL_BYTES = 524288;
 const LARGE_DL_BYTES = 1048576;
-const SMALL_UL_BYTES = 131072;
-const LARGE_UL_BYTES = 393216;
+const SMALL_UL_BYTES = 65536;
+const LARGE_UL_BYTES = 262144;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 const PROVIDER_LABELS = {
@@ -29,6 +30,7 @@ const PROVIDER_LABELS = {
     fastly: "Fastly CDN 443",
     httpbingo: "Fly.io 443",
     httpbin: "AWS 443",
+    gstatic: "Google Edge 443",
 };
 
 const startedAt = Date.now();
@@ -91,23 +93,30 @@ async function main() {
     // 2) Adaptive download test
     let down = { ok: false, error: ttfbProvider ? "时间预算不足，跳过下载" : "测速节点不可达" };
     if (ttfbProvider && remaining() >= 1500) {
-        const dlFirstTimeout = Math.min(4200, Math.max(1800, remaining() - 2400));
+        const dlFirstTimeout = Math.min(5000, Math.max(2200, remaining() - 4500));
         if (ttfbProvider === "cf") {
             down = await measureDownload(node, "cf", SMALL_DL_BYTES, dlFirstTimeout);
-            if (down.ok && down.durationMs < 350 && remaining() >= 4500) {
-                const upgraded = await measureDownload(node, "cf", LARGE_DL_BYTES, Math.min(3200, remaining() - 2400));
+            if (down.ok && down.durationMs < 400 && remaining() >= 5500) {
+                const nextBytes = down.durationMs < 220 ? LARGE_DL_BYTES : MED_DL_BYTES;
+                const upgraded = await measureDownload(node, "cf", nextBytes, Math.min(3800, remaining() - 4000));
                 if (upgraded.ok) down = upgraded;
-            } else if (!down.ok && remaining() >= 2500) {
-                const fallbackDown = await measureDownload(node, "google", SMALL_DL_BYTES, Math.min(3600, Math.max(1800, remaining() - 1800)));
-                if (fallbackDown.ok) down = fallbackDown;
+            } else if (!down.ok && remaining() >= 2600) {
+                const googleDown = await measureDownload(node, "google", SMALL_DL_BYTES, Math.min(4200, Math.max(2000, remaining() - 3200)));
+                if (googleDown.ok) {
+                    down = googleDown;
+                } else if (remaining() >= 2200) {
+                    const fastlyDown = await measureDownload(node, "fastly", SMALL_DL_BYTES, Math.min(4200, Math.max(1800, remaining() - 2600)));
+                    if (fastlyDown.ok) down = fastlyDown;
+                }
             }
         } else {
             down = await measureDownload(node, "google", SMALL_DL_BYTES, dlFirstTimeout);
-            if (down.ok && down.durationMs < 350 && remaining() >= 4500) {
-                const upgraded = await measureDownload(node, "google", LARGE_DL_BYTES, Math.min(3200, remaining() - 2400));
+            if (down.ok && down.durationMs < 400 && remaining() >= 5500) {
+                const nextBytes = down.durationMs < 220 ? LARGE_DL_BYTES : MED_DL_BYTES;
+                const upgraded = await measureDownload(node, "google", nextBytes, Math.min(3800, remaining() - 4000));
                 if (upgraded.ok) down = upgraded;
-            } else if (!down.ok && remaining() >= 2200) {
-                const fastlyDown = await measureDownload(node, "fastly", SMALL_DL_BYTES, Math.min(3200, Math.max(1600, remaining() - 1600)));
+            } else if (!down.ok && remaining() >= 2400) {
+                const fastlyDown = await measureDownload(node, "fastly", SMALL_DL_BYTES, Math.min(4500, Math.max(2000, remaining() - 3000)));
                 if (fastlyDown.ok) down = fastlyDown;
             }
         }
@@ -116,25 +125,35 @@ async function main() {
     // 3) Adaptive upload test
     let up = { ok: false, error: ttfbProvider ? "时间预算不足，跳过上传" : "测速节点不可达" };
     if (ttfbProvider && remaining() >= 1300) {
-        const ulFirstTimeout = Math.min(3600, remaining());
+        const ulFirstTimeout = Math.min(4800, remaining());
         const useCfUpload = ttfbProvider === "cf" && (!down.ok || down.provider === "cf");
         if (useCfUpload) {
             up = await measureUpload(node, "cf", SMALL_UL_BYTES, ulFirstTimeout);
-            if (up.ok && up.durationMs < 300 && remaining() >= 2200) {
-                const upgraded = await measureUpload(node, "cf", LARGE_UL_BYTES, Math.min(2800, remaining()));
+            if (up.ok && up.durationMs < 380 && remaining() >= 2600) {
+                const upgraded = await measureUpload(node, "cf", LARGE_UL_BYTES, Math.min(3400, remaining()));
                 if (upgraded.ok) up = upgraded;
-            } else if (!up.ok && remaining() >= 1800) {
-                const fallbackUp = await measureUpload(node, "httpbingo", SMALL_UL_BYTES, Math.min(3000, remaining()));
-                if (fallbackUp.ok) up = fallbackUp;
+            } else if (!up.ok && remaining() >= 2000) {
+                const gstaticUp = await measureUpload(node, "gstatic", SMALL_UL_BYTES, Math.min(3600, remaining()));
+                if (gstaticUp.ok) {
+                    up = gstaticUp;
+                } else if (remaining() >= 1800) {
+                    const fallbackUp = await measureUpload(node, "httpbingo", SMALL_UL_BYTES, Math.min(3600, remaining()));
+                    if (fallbackUp.ok) up = fallbackUp;
+                }
             }
         } else {
-            up = await measureUpload(node, "httpbingo", SMALL_UL_BYTES, Math.min(3400, remaining()));
-            if (up.ok && up.durationMs < 300 && remaining() >= 2200) {
-                const upgraded = await measureUpload(node, "httpbingo", LARGE_UL_BYTES, Math.min(2800, remaining()));
+            up = await measureUpload(node, "gstatic", SMALL_UL_BYTES, Math.min(4200, remaining()));
+            if (up.ok && up.durationMs < 380 && remaining() >= 2600) {
+                const upgraded = await measureUpload(node, "gstatic", LARGE_UL_BYTES, Math.min(3400, remaining()));
                 if (upgraded.ok) up = upgraded;
-            } else if (!up.ok && remaining() >= 1800) {
-                const backupUp = await measureUpload(node, "httpbin", SMALL_UL_BYTES, Math.min(3000, remaining()));
-                if (backupUp.ok) up = backupUp;
+            } else if (!up.ok && remaining() >= 2000) {
+                const backupUp = await measureUpload(node, "httpbingo", SMALL_UL_BYTES, Math.min(3800, remaining()));
+                if (backupUp.ok) {
+                    up = backupUp;
+                } else if (remaining() >= 1800) {
+                    const awsUp = await measureUpload(node, "httpbin", SMALL_UL_BYTES, Math.min(3400, remaining()));
+                    if (awsUp.ok) up = awsUp;
+                }
             }
         }
     }
@@ -188,11 +207,13 @@ function selectTtfbProvider(node, timeout) {
         let googleResult = null;
         let done = false;
         let graceTimer = null;
+        let googleGraceTimer = null;
 
         const finish = (provider, samples, error) => {
             if (done) return;
             done = true;
             if (graceTimer) clearTimeout(graceTimer);
+            if (googleGraceTimer) clearTimeout(googleGraceTimer);
             resolve({ provider, samples, error: error || "" });
         };
 
@@ -207,6 +228,13 @@ function selectTtfbProvider(node, timeout) {
                     const latestOk = cfResults.filter((p) => p.ok);
                     if (latestOk.length > 0) finish("cf", latestOk);
                 }, 650);
+            }
+            if (googleResult && googleResult.ok && okCf.length === 0 && !googleGraceTimer) {
+                googleGraceTimer = setTimeout(() => {
+                    const latestOk = cfResults.filter((p) => p.ok);
+                    if (latestOk.length > 0) finish("cf", latestOk);
+                    else finish("google", [googleResult]);
+                }, 750);
             }
             if (cfResults.length === 2 && okCf.length === 0 && googleResult) {
                 if (googleResult.ok) return finish("google", [googleResult]);
@@ -321,6 +349,8 @@ function measureUpload(node, provider, payloadBytes, timeout) {
         url = `https://speed.cloudflare.com/__up?r=${nonce}`;
     } else if (provider === "httpbin") {
         url = `https://httpbin.org/status/204?r=${nonce}`;
+    } else if (provider === "gstatic") {
+        url = `https://www.gstatic.com/generate_204?r=${nonce}`;
     } else {
         url = `https://httpbingo.org/status/204?r=${nonce}`;
     }

@@ -18,7 +18,7 @@
 
 "use strict";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const ALGO_VERSION = 2;
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
@@ -34,8 +34,8 @@ const CLEAR_ALL_CONFIRM_MS = 20 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
 const PREVIEW_TTL_MS = 60 * 1000;
-const HARD_DEADLINE_QUICK_MS = 4200;
-const HARD_DEADLINE_WEB_MS = 4800;
+const HARD_DEADLINE_QUICK_MS = 7200;
+const HARD_DEADLINE_WEB_MS = 9200;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 const IPPURE_UA = "curl/8.5.0";
 
@@ -788,18 +788,7 @@ async function collectFullReport(node, opts) {
         ? Promise.resolve("")
         : isIPv4(entryHost)
             ? Promise.resolve(entryHost)
-            : timedRequest("Entry-DoH", "GET", {
-                url: `https://223.6.6.6/resolve?name=${encodeURIComponent(entryHost)}&type=A&short=1`,
-                node: "DIRECT",
-                timeout: 900,
-                headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
-            }, telemetry).then((r) => {
-                if (!r.ok) return "";
-                const arr = safeJson(r.body);
-                if (!Array.isArray(arr)) return "";
-                const hit = arr.find((x) => isIPv4(normalizeIP(x)));
-                return hit ? normalizeIP(hit) : "";
-            });
+            : resolveEntryIPv4(entryHost, telemetry);
 
     // Phase 1: Deterministic IPPure-first dual-channel egress probe (or reuse fresh workbench preview anchor)
     let ippurePromise;
@@ -862,7 +851,7 @@ async function collectFullReport(node, opts) {
     }
 
     const hardBudget = isQuick ? HARD_DEADLINE_QUICK_MS : HARD_DEADLINE_WEB_MS;
-    const deadline = Math.min(tStart + (isQuick ? 9500 : 11000), Date.now() + hardBudget);
+    const deadline = Math.min(tStart + (isQuick ? 13000 : 15000), Date.now() + hardBudget);
     const rem = (cap, floor) => Math.max(floor || 800, Math.min(cap, deadline - Date.now()));
 
     const ip = anchor.ip;
@@ -871,62 +860,62 @@ async function collectFullReport(node, opts) {
     const loonLocal = loonLocalLookup(ip);
 
     // Phase 2: Independent high-precision sources with smart anti-429 / anti-GFW routing
-    const p2Timeout = rem(isQuick ? 3600 : 4200, 1300);
+    const p2Timeout = rem(isQuick ? 4600 : 5400, 1800);
     const parseIpinfoWidget = (r) => {
         if (!r || !r.ok) return null;
         const j = safeJson(r.body);
         return j && j.data && normalizeIP(j.data.ip || j.input) === ip ? j.data : null;
     };
+    const parseIpinfoBasic = (r2) => {
+        if (!r2 || !r2.ok) return null;
+        const j2 = safeJson(r2.body);
+        if (!j2 || normalizeIP(j2.ip) !== ip) return null;
+        const orgStr = cleanStr(j2.org);
+        const m = orgStr.match(/^(AS\d+)\s*(.*)$/i);
+        return {
+            ip: j2.ip,
+            city: j2.city,
+            region: j2.region,
+            country: j2.country,
+            loc: j2.loc,
+            timezone: j2.timezone,
+            hostname: j2.hostname,
+            asn: m ? { asn: m[1].toUpperCase(), name: m[2].trim() } : null,
+            _basicFallback: true,
+        };
+    };
 
     const phase2Map = {
         ipinfo: timedRequest("IPinfo", "GET", {
             url: `https://ipinfo.io/widget/demo/${encodedIp}`,
-            node,
-            timeout: Math.min(p2Timeout, 2600),
+            timeout: Math.min(p2Timeout, 4000),
             headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
         }, telemetry).then((r) => {
             const parsed = parseIpinfoWidget(r);
             if (parsed) return parsed;
             const leftMs = deadline - Date.now();
-            if (leftMs < 900) return null;
-            return timedRequest("IPinfo-route", "GET", {
-                url: `https://ipinfo.io/widget/demo/${encodedIp}`,
-                timeout: Math.min(2200, leftMs),
-                headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
-            }, telemetry).then((rRoute) => {
-                const parsedRoute = parseIpinfoWidget(rRoute);
-                if (parsedRoute) return parsedRoute;
+            if (leftMs < 1100) return null;
+            return timedRequest("IPinfo-json", "GET", {
+                url: `https://ipinfo.io/${encodedIp}/json`,
+                timeout: Math.min(2800, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((r2) => {
+                const basic = parseIpinfoBasic(r2);
+                if (basic) return basic;
                 const left2 = deadline - Date.now();
-                if (left2 < 700) return null;
-                return timedRequest("IPinfo-json", "GET", {
-                    url: `https://ipinfo.io/${encodedIp}/json`,
-                    timeout: Math.min(1800, left2),
-                    headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
-                }, telemetry).then((r2) => {
-                    if (!r2.ok) return null;
-                    const j2 = safeJson(r2.body);
-                    if (!j2 || normalizeIP(j2.ip) !== ip) return null;
-                    const orgStr = cleanStr(j2.org);
-                    const m = orgStr.match(/^(AS\d+)\s*(.*)$/i);
-                    return {
-                        ip: j2.ip,
-                        city: j2.city,
-                        region: j2.region,
-                        country: j2.country,
-                        loc: j2.loc,
-                        timezone: j2.timezone,
-                        hostname: j2.hostname,
-                        asn: m ? { asn: m[1].toUpperCase(), name: m[2].trim() } : null,
-                        _basicFallback: true,
-                    };
-                });
+                if (left2 < 1000) return null;
+                return timedRequest("IPinfo-node", "GET", {
+                    url: `https://ipinfo.io/widget/demo/${encodedIp}`,
+                    node,
+                    timeout: Math.min(2400, left2),
+                    headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
+                }, telemetry).then(parseIpinfoWidget);
             });
         }),
 
         proxycheck: timedRequest("proxycheck-v3", "GET", {
             url: `https://proxycheck.io/v3/${encodedIp}`,
-            node,
-            timeout: Math.min(p2Timeout, 2800),
+            timeout: Math.min(p2Timeout, 4200),
             headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
         }, telemetry).then((r) => {
             if (r.ok) {
@@ -934,10 +923,11 @@ async function collectFullReport(node, opts) {
                 if (parsed) return parsed;
             }
             const leftMs = deadline - Date.now();
-            if (leftMs < 900) return null;
-            return timedRequest("proxycheck-route", "GET", {
+            if (leftMs < 1200) return null;
+            return timedRequest("proxycheck-direct", "GET", {
                 url: `https://proxycheck.io/v3/${encodedIp}`,
-                timeout: Math.min(2200, leftMs),
+                node: "DIRECT",
+                timeout: Math.min(2800, leftMs),
                 headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
             }, telemetry).then((r2) => (r2.ok ? parseProxycheckV3(safeJson(r2.body), ip) : null));
         }),
@@ -954,17 +944,30 @@ async function collectFullReport(node, opts) {
 
         ipwhois: timedRequest("ipwho.is", "GET", {
             url: `https://ipwho.is/${encodedIp}`,
-            timeout: p2Timeout,
+            timeout: Math.min(p2Timeout, 3800),
             headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
-            if (!r.ok) return null;
-            const j = safeJson(r.body);
-            return j && j.success === true && normalizeIP(j.ip) === ip ? j : null;
+            if (r.ok) {
+                const j = safeJson(r.body);
+                if (j && j.success === true && normalizeIP(j.ip) === ip) return j;
+            }
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1200) return null;
+            return timedRequest("ipwho.is-direct", "GET", {
+                url: `https://ipwho.is/${encodedIp}`,
+                node: "DIRECT",
+                timeout: Math.min(2800, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((r2) => {
+                if (!r2.ok) return null;
+                const j2 = safeJson(r2.body);
+                return j2 && j2.success === true && normalizeIP(j2.ip) === ip ? j2 : null;
+            });
         }),
 
         ip2location: timedRequest("IP2Location", "GET", {
             url: `https://www.ip2location.io/${encodedIp}`,
-            timeout: rem(isQuick ? 3600 : 4200, 1400),
+            timeout: rem(isQuick ? 4800 : 5800, 1800),
             headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
         }, telemetry).then((r) => {
             const parsed = r.ok ? parseIp2LocationHtml(r.body, ip) : null;
@@ -981,7 +984,7 @@ async function collectFullReport(node, opts) {
 
         scamalytics: timedRequest("Scamalytics", "GET", {
             url: `https://scamalytics.com/ip/${encodedIp}`,
-            timeout: rem(isQuick ? 3600 : 4200, 1400),
+            timeout: rem(isQuick ? 4800 : 5800, 1800),
             headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
         }, telemetry).then((r) => {
             const parsed = r.ok ? parseScamalyticsHtml(r.body, ip) : null;
@@ -996,46 +999,83 @@ async function collectFullReport(node, opts) {
             }, telemetry).then((r2) => (r2.ok ? parseScamalyticsHtml(r2.body, ip) : null));
         }),
 
-        rdap: timedRequest("RDAP", "GET", {
-            url: `https://rdap.org/ip/${encodedIp}`,
-            timeout: rem(2600, 1000),
-            headers: { "User-Agent": IPPURE_UA, Accept: "application/rdap+json, application/json" },
+        rdap: timedRequest("RIPEstat-RIR", "GET", {
+            url: `https://stat.ripe.net/data/rir/data.json?resource=${encodedIp}`,
+            timeout: rem(4200, 1400),
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
-            const parsed = r.ok ? parseRdap(safeJson(r.body)) : null;
+            const parsed = r.ok ? parseRipeRir(safeJson(r.body)) : null;
             if (parsed && parsed.country) return parsed;
             const leftMs = deadline - Date.now();
-            if (leftMs < 1000) return parsed;
-            return timedRequest("RIPEstat-RIR", "GET", {
-                url: `https://stat.ripe.net/data/rir/data.json?resource=${encodedIp}`,
-                timeout: Math.min(2200, leftMs),
-                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
-            }, telemetry).then((r2) => (r2.ok ? (parseRipeRir(safeJson(r2.body)) || parsed) : parsed));
+            if (leftMs < 1200) return parsed;
+            return timedRequest("RDAP", "GET", {
+                url: `https://rdap.org/ip/${encodedIp}`,
+                timeout: Math.min(3000, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/rdap+json, application/json" },
+            }, telemetry).then((r2) => (r2.ok ? (parseRdap(safeJson(r2.body)) || parsed) : parsed));
         }),
 
         ptr: timedRequest("DoH-PTR", "GET", {
-            url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
+            url: `https://dns.alidns.com/resolve?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
             node: "DIRECT",
-            timeout: rem(2000, 800),
+            timeout: rem(3400, 1200),
             headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
-        }, telemetry).then((r) => (r.ok ? parseDohPtr(safeJson(r.body)) : null)),
+        }, telemetry).then((r) => {
+            if (r.ok) return parseDohPtr(safeJson(r.body));
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1000) return null;
+            return timedRequest("DoH-PTR-alt", "GET", {
+                url: `https://223.6.6.6/resolve?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
+                node: "DIRECT",
+                timeout: Math.min(2400, leftMs),
+                headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
+            }, telemetry).then((r2) => (r2.ok ? parseDohPtr(safeJson(r2.body)) : null));
+        }),
 
         sfs: timedRequest("StopForumSpam", "GET", {
             url: `https://api.stopforumspam.org/api?ip=${encodedIp}&json`,
-            timeout: rem(isQuick ? 3200 : 3600, 1100),
+            timeout: rem(isQuick ? 4400 : 5000, 1500),
             headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
-            if (!r.ok) return null;
-            const j = safeJson(r.body);
-            return j && j.success === 1 && j.ip ? j.ip : null;
+            if (r.ok) {
+                const j = safeJson(r.body);
+                if (j && j.success === 1 && j.ip) return j.ip;
+            }
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1200) return null;
+            return timedRequest("StopForumSpam-direct", "GET", {
+                url: `https://api.stopforumspam.org/api?ip=${encodedIp}&json`,
+                node: "DIRECT",
+                timeout: Math.min(2600, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((r2) => {
+                if (!r2.ok) return null;
+                const j2 = safeJson(r2.body);
+                return j2 && j2.success === 1 && j2.ip ? j2.ip : null;
+            });
         }),
 
         dnsbl: Promise.all(DNSBL_ZONES.map((entry) =>
             timedRequest(`DNSBL:${entry.label}`, "GET", {
-                url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
+                url: `https://dns.alidns.com/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
                 node: "DIRECT",
-                timeout: rem(2400, 900),
+                timeout: rem(3400, 1200),
                 headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
-            }, telemetry).then((r) => parseDnsblResult(entry, r))
+            }, telemetry).then((r) => {
+                const primary = parseDnsblResult(entry, r);
+                if (primary.checked) return primary;
+                const leftMs = deadline - Date.now();
+                if (leftMs < 1100) return primary;
+                return timedRequest(`DNSBL:${entry.label}-alt`, "GET", {
+                    url: `https://doh.pub/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
+                    node: "DIRECT",
+                    timeout: Math.min(2400, leftMs),
+                    headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
+                }, telemetry).then((r2) => {
+                    const backup = parseDnsblResult(entry, r2);
+                    return backup.checked ? backup : primary;
+                });
+            })
         )),
 
         entrance: entryIpPromise.then((entryIp) => {
@@ -1044,8 +1084,7 @@ async function collectFullReport(node, opts) {
             }
             return timedRequest("Entry-Geo", "GET", {
                 url: `http://ip-api.com/json/${encodeURIComponent(entryIp)}?fields=status,countryCode,country,regionName,city,isp,org,as,query&lang=zh-CN`,
-                node: "DIRECT",
-                timeout: rem(2200, 900),
+                timeout: rem(3800, 1200),
                 headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
             }, telemetry).then((r) => {
                 if (!r.ok) return { ip: entryIp, geo: null };
@@ -2299,6 +2338,32 @@ function parseDohPtr(json) {
     if (Number(json.Status) === 0 && Array.isArray(json.Answer)) {
         const ans = json.Answer.find((a) => Number(a.type) === 12 && a.data);
         if (ans) return String(ans.data).replace(/\.$/, "").trim();
+    }
+    return "";
+}
+
+async function resolveEntryIPv4(entryHost, telemetry) {
+    const endpoints = [
+        ["Entry-DoH", `https://dns.alidns.com/resolve?name=${encodeURIComponent(entryHost)}&type=A&short=1`, 2200],
+        ["Entry-DoH-alt", `https://223.6.6.6/resolve?name=${encodeURIComponent(entryHost)}&type=A&short=1`, 1800],
+    ];
+    for (let i = 0; i < endpoints.length; i += 1) {
+        const [label, url, timeout] = endpoints[i];
+        const r = await timedRequest(label, "GET", {
+            url,
+            node: "DIRECT",
+            timeout,
+            headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
+        }, telemetry);
+        if (!r.ok) continue;
+        const parsed = safeJson(r.body);
+        if (Array.isArray(parsed)) {
+            const hit = parsed.find((x) => isIPv4(normalizeIP(x)));
+            if (hit) return normalizeIP(hit);
+        } else if (parsed && Array.isArray(parsed.Answer)) {
+            const ans = parsed.Answer.find((a) => Number(a.type) === 1 && isIPv4(normalizeIP(a.data)));
+            if (ans) return normalizeIP(ans.data);
+        }
     }
     return "";
 }

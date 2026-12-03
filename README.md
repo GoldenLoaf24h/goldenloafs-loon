@@ -24,7 +24,7 @@ GoldenLoaf 的 Loon 配置与自定义策略组图标。
 
 公开配置已删除真实机场订阅、机场专用解析域名和个人 MitM 证书。导入后仅保留规则、策略组和插件结构，因此需要自行添加订阅才能获得节点。
 
-节点分配以“MESL 只用在真正需要的地方、日常和大流量交给免费订阅”为原则：`全部节点`、`故障转移` 及各国家/地区组混合收纳 `MESL` 与 `免费` 订阅的节点；`时延优选` 仅对 `免费` 订阅全部可用节点自动测速（零消耗 `MESL` 额度），供 GitHub、Google、YouTube、Telegram、X、Instagram、海外流媒体、Steam、Microsoft、Social、SharedInfrastructure 与兜底分流默认使用；`免费优选` 自动测速 `免费` 订阅中标注优质/优选/家宽（旧标注）且位于新加坡、韩国、日本、美国的节点；`家宽组` 仅筛选 `MESL` 美国家宽节点（`select`），供 `Claude` 与包含 Google AI Studio 的 `Gemini` 默认使用；`AI`、`ChatGPT`、`Siri AI`、`TikTok` 默认走排除香港的 `防被墙`（美/日/新混合测速）。测速反映连通性和延迟，服务登录与地区兼容性需在客户端验证。
+节点分配原则：`时延优选`、`全部节点`、`故障转移` 及非美日新韩地区组涵盖 `MESL` 与 `免费` 全部订阅节点；`美国节点`、`日本节点`、`新加坡节点`、`韩国节点` 仅包含 `MESL` 对应国家节点与 `免费` 订阅中该国优选/优质节点；免费订阅单独提供两个显性测速组：`Free 时延`（免费全量测速）与 `Free 优选`（免费美日新韩优选测速）；原 `防被墙` 更名为 `高质量` 并纳入韩国（美/日/新/韩测速）；`YouTube` 并入 `海外流媒体`（默认 `Free 优选`），`Steam` 并入 `Game`（默认 `Free 时延`）；`GitHub`、`Telegram` 默认 `Free 时延`，`X` 默认 `Free 优选`；`AI`、`Siri AI`、`ChatGPT`、`Gemini`、`Google` 默认 `高质量`，`Claude`、`TikTok` 默认 `家宽组`（仅 `MESL` 美国家宽），其余组沿用原策略。国内直连已接入 `Loyalsoldier/surge-rules`（`gfw.txt` / `private.txt` / `direct.txt`）与本仓库自维护 `rules/Direct-Extra.list`（覆盖 `.cn` / `.edu.cn` / `szut.edu.cn` 等），避免国内域名漏进兜底分流。
 
 导入后请核对已有策略组选项。Loon 若沿用了旧选项，手动切换到本配置的首项即可。`Local-Loopback.lpx` 默认停用（已置顶），仅刷新 SideStore 时临时开启，避免长期关闭 IPv6 TUN 引起 5G 双栈 IPv6 DNS 泄露；GitHub 镜像插件默认停用，需要时可单独启用。
 
