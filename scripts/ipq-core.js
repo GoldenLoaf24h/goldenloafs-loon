@@ -7,20 +7,22 @@
  *
  * 性能与准确度设计：
  * - 零远程脚本二次拉取（消除上游每次点击先下 123KB JS 的 1~3 秒开销）
- * - Phase 1 出口竞速：5 路 IPv4（3 路非 Cloudflare + IPPure + CF Trace）+ 1 路 IPv6 并发，首个有效 IPv4 返回即刻触发 Phase 2
- * - Phase 2 零排队全并发：11 个实测可用免密钥情报源 + 4 路实时 DoH DNSBL + DoH PTR + RDAP 并发
- * - 统一四维评判标准：IP 性质 + 多库中位加权风控 + 去重风险特征 + 实时黑名单，消除单源波动与重复扣分
- * - 持久化节点缓存：同节点首次检测后持久化保存核心结果，综合概览与风险详情共享本地缓存直接读取，并支持单节点/全量清除；网页会话 90s 共享
+ * - Phase 1 双通道确定性锚定：以 IPPure（my.ippure.com/v1/info，精简请求头+自动重试）为首选主出口，同步探测非 CF 常规出口与 IPv6，解决双出口/Workers 节点随机跳变与与 ippure.com 不一致的问题
+ * - Phase 2 独立高准度情报源并发：IPinfo、IP2Location.io、proxycheck v3、Scamalytics、ip-api、ipwho.is、RDAP/RIPEstat RIR、StopForumSpam 与阿里 DoH PTR/4区 DNSBL，移除 ipquery/ip968 误差源
+ * - IPPure 对齐校准模型：以 IPPure 实测系数为基准，结合独立多库非对称交叉验证与硬威胁累加（洁净 DNSBL 不稀释高风险，机房/住宅不反向抹平风险），分档严格对齐 ippure.com 六档标准
+ * - 持久化节点缓存：同节点首次检测后持久化保存核心结果，综合概览与风险详情共享本地缓存直接读取，并支持单节点/全量清除；网页会话与预览锚点一致
  *
  * @Project: GoldenLoaf's Loon (https://github.com/GoldenLoaf24h/goldenloafs-loon)
- * @Version: 1.1.5
+ * @Version: 2.0.0
  */
 
 "use strict";
 
-const VERSION = "1.1.5";
+const VERSION = "2.0.0";
+const ALGO_VERSION = 2;
 const SESSION_KEY = "myloon.ipq.session";
 const CORE_CACHE_KEY = "myloon.ipq.core";
+const PREVIEW_CACHE_KEY = "myloon.ipq.preview";
 const QUICK_CACHE_KEY = "myloon.ipq.quick";
 const NODE_CORE_CACHE_KEY = "myloon.ipq.nodeCache.core";
 const NODE_MEDIA_CACHE_KEY = "myloon.ipq.nodeCache.media";
@@ -31,9 +33,11 @@ const MAX_CACHED_NODES = 80;
 const CLEAR_ALL_CONFIRM_MS = 20 * 1000;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CACHE_TTL_MS = 90 * 1000;
-const HARD_DEADLINE_QUICK_MS = 3400;
-const HARD_DEADLINE_WEB_MS = 3800;
+const PREVIEW_TTL_MS = 60 * 1000;
+const HARD_DEADLINE_QUICK_MS = 4200;
+const HARD_DEADLINE_WEB_MS = 4800;
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
+const IPPURE_UA = "curl/8.5.0";
 
 const ANYCAST_CDN_ASNS = {
     "AS13335": "Cloudflare",
@@ -116,7 +120,7 @@ function cachedNodes(coreMap = readNodeCacheMap(NODE_CORE_CACHE_KEY), mediaMap =
 }
 
 function clearAllCaches() {
-    return [NODE_CORE_CACHE_KEY, NODE_MEDIA_CACHE_KEY, QUICK_CACHE_KEY, CORE_CACHE_KEY, MEDIA_CACHE_KEY, CLEAR_ARM_KEY]
+    return [NODE_CORE_CACHE_KEY, NODE_MEDIA_CACHE_KEY, QUICK_CACHE_KEY, CORE_CACHE_KEY, PREVIEW_CACHE_KEY, MEDIA_CACHE_KEY, CLEAR_ARM_KEY]
         .map(deleteStoreKey)
         .every(Boolean);
 }
@@ -294,7 +298,7 @@ async function handleQuickNative() {
     let cacheMeta = { hit: false, savedAt: 0 };
     const nodeCache = readNodeCacheMap(NODE_CORE_CACHE_KEY);
     const entry = nodeCache[node];
-    if (entry && entry.report && isIPv4(entry.report.ip)) {
+    if (entry && entry.report && entry.report.algoVersion === ALGO_VERSION && isIPv4(entry.report.ip)) {
         report = entry.report;
         cacheMeta = { hit: true, savedAt: Number(entry.savedAt || report.collectedAt || Date.now()) };
     }
@@ -344,7 +348,7 @@ async function handleWebModule() {
     }
 
     if (mod === "ip") {
-        const preview = await collectIpPreview(session.node);
+        const preview = await collectIpPreview(session.node, session.id);
         return respondJson(200, {
             ok: true,
             module: "ip",
@@ -356,6 +360,7 @@ async function handleWebModule() {
             preview: {
                 ip: maskIP ? maskIPAddress(preview.ip) : preview.ip,
                 ipv6: preview.ipv6 ? (maskIP ? maskIPAddress(preview.ipv6) : preview.ipv6) : "",
+                nonCfIp: preview.nonCfIp ? (maskIP ? maskIPAddress(preview.nonCfIp) : preview.nonCfIp) : "",
                 countryCode: preview.countryCode,
                 countryFlag: flagEmoji(preview.countryCode),
                 location: preview.location,
@@ -377,6 +382,7 @@ async function handleWebModule() {
             && cached.sessionId === session.id
             && cached.node === session.node
             && cached.report
+            && cached.report.algoVersion === ALGO_VERSION
             && (Date.now() - Number(cached.savedAt || 0) <= CACHE_TTL_MS)
         ) {
             report = cached.report;
@@ -385,7 +391,20 @@ async function handleWebModule() {
     }
 
     if (!report) {
-        report = await collectFullReport(session.node, { quick: false, nodeInfo: session.nodeInfo });
+        let previewSeed = null;
+        if (!forceFresh) {
+            const pv = readJsonStore(PREVIEW_CACHE_KEY);
+            if (
+                pv
+                && pv.sessionId === session.id
+                && pv.node === session.node
+                && isIPv4(pv.ip)
+                && (Date.now() - Number(pv.savedAt || 0) <= PREVIEW_TTL_MS)
+            ) {
+                previewSeed = pv;
+            }
+        }
+        report = await collectFullReport(session.node, { quick: false, nodeInfo: session.nodeInfo, previewSeed });
         const savedAt = report.collectedAt || Date.now();
         writeJsonStore(CORE_CACHE_KEY, {
             sessionId: session.id,
@@ -425,6 +444,8 @@ async function handleWebModule() {
             nativeLabel: report.identity.nativeLabel,
             purityScore: report.verdict.purityScore,
             riskScore: report.verdict.riskScore,
+            ippureScore: report.verdict.ippureScore,
+            ippureLevel: report.verdict.ippureLevel,
             grade: report.verdict.grade,
             level: report.verdict.level,
             color: report.verdict.color,
@@ -443,27 +464,43 @@ async function handleWebModule() {
 // Dual-Phase Zero-Queue Parallel Collector
 // ============================================================================
 
-async function collectIpPreview(node) {
-    const telemetry = [];
-    const ippurePromise = timedRequest("IPPure", "GET", {
-        url: "https://my.ippure.com/v1/info",
-        node,
-        timeout: 2800,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const json = safeJson(res.body);
-        const ip = normalizeIP(json && json.ip);
-        return json && isIPv4(ip)
-            ? { ok: true, source: "IPPure", ip, data: json, ms: res.ms }
-            : { ok: false, error: "IPPure JSON 无效" };
-    });
+async function fetchIppureThroughNode(node, telemetry) {
+    const attempts = [
+        { name: "IPPure", timeout: 2800, headers: { "User-Agent": IPPURE_UA, Accept: "application/json" } },
+        { name: "IPPure-retry", timeout: 2200, headers: {} },
+    ];
+    let lastErr = "IPPure 请求失败";
+    for (let i = 0; i < attempts.length; i += 1) {
+        const cfg = attempts[i];
+        const res = await timedRequest(cfg.name, "GET", {
+            url: "https://my.ippure.com/v1/info",
+            node,
+            timeout: cfg.timeout,
+            headers: cfg.headers,
+        }, telemetry);
+        if (res.ok) {
+            const json = safeJson(res.body);
+            const ip = normalizeIP(json && json.ip);
+            const fraud = numOrNull(json && json.fraudScore);
+            if (json && isIPv4(ip) && fraud !== null && fraud >= 0 && fraud <= 100) {
+                return { ok: true, source: "IPPure", ip, data: json, ms: res.ms };
+            }
+            lastErr = "IPPure JSON 无效";
+        } else {
+            lastErr = res.error || lastErr;
+        }
+    }
+    return { ok: false, error: lastErr };
+}
+
+function launchPhase1Probes(node, telemetry) {
+    const ippurePromise = fetchIppureThroughNode(node, telemetry);
 
     const ipifyPromise = timedRequest("ipify-v4", "GET", {
         url: "https://api4.ipify.org?format=json",
         node,
         timeout: 3200,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
     }, telemetry).then((res) => {
         if (!res.ok) return { ok: false, error: res.error };
         const json = safeJson(res.body);
@@ -475,7 +512,7 @@ async function collectIpPreview(node) {
         url: "https://v4.ident.me/",
         node,
         timeout: 3200,
-        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
+        headers: { "User-Agent": IPPURE_UA, Accept: "text/plain" },
     }, telemetry).then((res) => {
         if (!res.ok) return { ok: false, error: res.error };
         const ip = normalizeIP(res.body);
@@ -486,7 +523,7 @@ async function collectIpPreview(node) {
         url: "https://checkip.amazonaws.com/",
         node,
         timeout: 3200,
-        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
+        headers: { "User-Agent": IPPURE_UA, Accept: "text/plain" },
     }, telemetry).then((res) => {
         if (!res.ok) return { ok: false, error: res.error };
         const ip = normalizeIP(res.body);
@@ -496,36 +533,159 @@ async function collectIpPreview(node) {
     const cfTracePromise = timedRequest("cf-trace", "GET", {
         url: "https://1.1.1.1/cdn-cgi/trace",
         node,
-        timeout: 2200,
-        headers: { "User-Agent": USER_AGENT, "Cache-Control": "no-cache" },
+        timeout: 2400,
+        headers: { "User-Agent": IPPURE_UA, "Cache-Control": "no-cache" },
     }, telemetry).then((res) => {
         if (!res.ok) return { ok: false, error: res.error };
         const fields = parseTrace(res.body);
         const ip = normalizeIP(fields.ip);
         return isIPv4(ip)
-            ? { ok: true, source: "Cloudflare Trace", ip, loc: cleanStr(fields.loc).toUpperCase(), ms: res.ms }
+            ? { ok: true, source: "Cloudflare Trace", ip, loc: cleanStr(fields.loc).toUpperCase(), colo: cleanStr(fields.colo), warp: cleanStr(fields.warp), ms: res.ms }
             : { ok: false, error: "未返回 IPv4" };
     });
 
     const ipv6Promise = timedRequest("ipify-v6", "GET", {
         url: "https://api6.ipify.org?format=json",
         node,
-        timeout: 900,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        timeout: 1200,
+        headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
     }, telemetry).then((res) => {
-        if (!res.ok) return "";
+        if (!res.ok) return { ok: false, ip: "" };
         const json = safeJson(res.body);
         const ip = normalizeIP(json && json.ip);
-        return isIPv6(ip) ? ip : "";
+        return isIPv6(ip) ? { ok: true, ip, ms: res.ms } : { ok: false, ip: "" };
     });
 
-    const firstHit = await firstValidIPv4([ippurePromise, ipifyPromise, identPromise, awsPromise, cfTracePromise]);
-    if (!firstHit || !isIPv4(firstHit.ip)) {
+    return { ippurePromise, ipifyPromise, identPromise, awsPromise, cfTracePromise, ipv6Promise };
+}
+
+function resolvePrimaryAnchor(ippurePromise, nonCfPromise, cfTracePromise, waitMs) {
+    return new Promise((resolve) => {
+        let resolved = false;
+        let ippureSettled = false;
+        let fallbackHit = null;
+        let fallbackSettledCount = 0;
+        let waitExpired = false;
+
+        const finish = (hit) => {
+            if (resolved) return;
+            resolved = true;
+            if (typeof clearTimeout === "function") clearTimeout(waitTimer);
+            resolve(hit);
+        };
+
+        const maybeFinishFallback = () => {
+            if (resolved) return;
+            if (fallbackHit && (ippureSettled || waitExpired)) {
+                finish(fallbackHit);
+            } else if (ippureSettled && fallbackSettledCount >= 2) {
+                finish(null);
+            }
+        };
+
+        const waitTimer = setTimeout(() => {
+            waitExpired = true;
+            maybeFinishFallback();
+        }, Math.max(800, waitMs || 2600));
+
+        Promise.resolve(ippurePromise).then((res) => {
+            ippureSettled = true;
+            if (res && res.ok && isIPv4(res.ip)) {
+                finish(res);
+            } else {
+                maybeFinishFallback();
+            }
+        }, () => {
+            ippureSettled = true;
+            maybeFinishFallback();
+        });
+
+        const registerFallback = (p) => {
+            Promise.resolve(p).then((res) => {
+                fallbackSettledCount += 1;
+                if (!fallbackHit && res && res.ok && isIPv4(res.ip)) {
+                    fallbackHit = res;
+                }
+                maybeFinishFallback();
+            }, () => {
+                fallbackSettledCount += 1;
+                maybeFinishFallback();
+            });
+        };
+
+        registerFallback(nonCfPromise);
+        registerFallback(cfTracePromise);
+    });
+}
+
+function parseProxycheckV3(json, expectedIp) {
+    if (!json || typeof json !== "object") return null;
+    if (json.status !== "ok" && json.status !== "warning") return null;
+    const raw = json[expectedIp];
+    if (!raw || typeof raw !== "object") return null;
+    const net = raw.network || {};
+    const loc = raw.location || {};
+    const det = raw.detections || {};
+    const dev = raw.device_estimate || {};
+    return {
+        version: 3,
+        asn: cleanASN(net.asn || raw.asn),
+        range: cleanStr(net.range || raw.range),
+        hostname: cleanStr(net.hostname || raw.hostname),
+        provider: cleanStr(net.provider || raw.provider),
+        organisation: cleanStr(net.organisation || raw.organisation),
+        type: cleanStr(net.type || raw.type),
+        isocode: cleanCountry(loc.country_code || raw.isocode),
+        country: cleanStr(loc.country_name || raw.country),
+        region: cleanStr(loc.region_name || raw.region),
+        city: cleanStr(loc.city_name || raw.city),
+        timezone: cleanStr(loc.timezone || raw.timezone),
+        lat: numOrNull(loc.latitude),
+        lon: numOrNull(loc.longitude),
+        devices: { subnet: numOrNull(dev.subnet), address: numOrNull(dev.address) },
+        risk: numOrNull(det.risk !== undefined ? det.risk : raw.risk),
+        confidence: numOrNull(det.confidence),
+        proxy: det.proxy === true || String(raw.proxy || "").toLowerCase() === "yes",
+        vpn: det.vpn === true,
+        tor: det.tor === true,
+        hosting: det.hosting === true,
+        compromised: det.compromised === true,
+        scraper: det.scraper === true,
+        anonymous: det.anonymous === true,
+    };
+}
+
+function parseRipeRir(json) {
+    if (!json || typeof json !== "object" || !json.data || !Array.isArray(json.data.rirs)) return null;
+    const entry = json.data.rirs[0];
+    if (!entry) return null;
+    const country = cleanCountry(entry.country);
+    const rir = upper(entry.rir);
+    if (!country && !rir) return null;
+    return {
+        country,
+        rir,
+        name: rir ? `${rir} 权威注册库` : "",
+        handle: "",
+        type: "RIR",
+        cidr: cleanStr(json.data.resource),
+        range: "",
+    };
+}
+
+async function collectIpPreview(node, sessionId) {
+    const telemetry = [];
+    const { ippurePromise, ipifyPromise, identPromise, awsPromise, cfTracePromise, ipv6Promise } = launchPhase1Probes(node, telemetry);
+    const nonCfPromise = firstValidIPv4([ipifyPromise, identPromise, awsPromise]);
+
+    // Deterministic IPPure-first anchor: aligns preview IP directly with https://ippure.com
+    const anchor = await resolvePrimaryAnchor(ippurePromise, nonCfPromise, cfTracePromise, 2600);
+    if (!anchor || !isIPv4(anchor.ip)) {
         throw new Error("未检测到节点有效 IPv4 出口（请检查节点连通性）");
     }
 
-    const ip = firstHit.ip;
-    let countryCode = cleanStr(firstHit.loc).toUpperCase();
+    const ip = anchor.ip;
+    let countryCode = cleanStr(anchor.loc).toUpperCase();
     let region = "";
     let city = "";
     let lat = null;
@@ -533,8 +693,8 @@ async function collectIpPreview(node) {
     let asn = "";
     let org = "";
 
-    if (firstHit.data && typeof firstHit.data === "object") {
-        const d = firstHit.data;
+    if (anchor.data && typeof anchor.data === "object") {
+        const d = anchor.data;
         countryCode = cleanStr(d.countryCode || countryCode).toUpperCase();
         region = cleanStr(d.region);
         city = cleanStr(d.city);
@@ -549,9 +709,8 @@ async function collectIpPreview(node) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || !countryCode) {
         const geo = await timedRequest("ip-api-preview", "GET", {
             url: `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode,regionName,city,lat,lon,as,isp,org,query`,
-            node: "DIRECT",
             timeout: 2200,
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
             if (!r.ok) return null;
             const j = safeJson(r.body);
@@ -576,10 +735,26 @@ async function collectIpPreview(node) {
         }
     }
 
-    const ipv6 = await Promise.race([
-        ipv6Promise,
-        new Promise((resolve) => setTimeout(() => resolve(""), 220)),
+    const [ipv6Res, nonCfRes, cfTraceRes] = await Promise.all([
+        Promise.race([ipv6Promise, new Promise((resolve) => setTimeout(() => resolve({ ok: false, ip: "" }), 220))]),
+        Promise.race([nonCfPromise, new Promise((resolve) => setTimeout(() => resolve(null), 260))]),
+        Promise.race([cfTracePromise, new Promise((resolve) => setTimeout(() => resolve({ ok: false }), 220))]),
     ]);
+    const ipv6 = ipv6Res && ipv6Res.ok ? ipv6Res.ip : "";
+    const nonCfIp = nonCfRes && nonCfRes.ok && isIPv4(nonCfRes.ip) ? nonCfRes.ip : "";
+
+    if (sessionId) {
+        writeJsonStore(PREVIEW_CACHE_KEY, {
+            sessionId,
+            node,
+            ip,
+            ipv6,
+            ippure: anchor.source === "IPPure" ? anchor : null,
+            nonCf: nonCfRes && nonCfRes.ok ? nonCfRes : null,
+            cfTrace: cfTraceRes && cfTraceRes.ok ? cfTraceRes : null,
+            savedAt: Date.now(),
+        });
+    }
 
     const parts = [countryCode ? `${flagEmoji(countryCode)} ${countryCode}` : ""];
     if (region && region !== city) parts.push(region);
@@ -589,19 +764,21 @@ async function collectIpPreview(node) {
     return {
         ip,
         ipv6,
+        nonCfIp: nonCfIp && nonCfIp !== ip ? nonCfIp : "",
         countryCode,
         location,
         lat: Number.isFinite(lat) ? lat : null,
         lon: Number.isFinite(lon) ? lon : null,
         asn,
         org,
-        source: firstHit.source || "IP 探测",
+        source: anchor.source || "IP 探测",
     };
 }
 
 async function collectFullReport(node, opts) {
     const isQuick = !!(opts && opts.quick);
     const nodeInfo = opts && opts.nodeInfo && typeof opts.nodeInfo === "object" ? opts.nodeInfo : null;
+    const previewSeed = opts && opts.previewSeed && typeof opts.previewSeed === "object" ? opts.previewSeed : null;
     const entryHost = nodeInfo ? cleanStr(nodeInfo.address) : "";
     const tStart = Date.now();
     const telemetry = [];
@@ -614,8 +791,8 @@ async function collectFullReport(node, opts) {
             : timedRequest("Entry-DoH", "GET", {
                 url: `https://223.6.6.6/resolve?name=${encodeURIComponent(entryHost)}&type=A&short=1`,
                 node: "DIRECT",
-                timeout: 800,
-                headers: { Accept: "application/dns-json", "User-Agent": USER_AGENT },
+                timeout: 900,
+                headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
             }, telemetry).then((r) => {
                 if (!r.ok) return "";
                 const arr = safeJson(r.body);
@@ -624,219 +801,228 @@ async function collectFullReport(node, opts) {
                 return hit ? normalizeIP(hit) : "";
             });
 
-    // Phase 1: Race 5 IPv4 probes (3 non-CF + IPPure + CF Trace) + 1 IPv6 probe concurrently through target node
-    const cfTracePromise = timedRequest("cf-trace", "GET", {
-        url: "https://1.1.1.1/cdn-cgi/trace",
-        node,
-        timeout: 2500,
-        headers: { "User-Agent": USER_AGENT, "Cache-Control": "no-cache" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const fields = parseTrace(res.body);
-        const ip = normalizeIP(fields.ip);
-        return isIPv4(ip)
-            ? { ok: true, source: "Cloudflare Trace", ip, loc: cleanStr(fields.loc).toUpperCase(), colo: cleanStr(fields.colo), warp: cleanStr(fields.warp), ms: res.ms }
-            : { ok: false, error: "未返回 IPv4" };
-    });
+    // Phase 1: Deterministic IPPure-first dual-channel egress probe (or reuse fresh workbench preview anchor)
+    let ippurePromise;
+    let ipifyPromise;
+    let identPromise;
+    let awsPromise;
+    let cfTracePromise;
+    let ipv6Promise;
+    let anchor;
 
-    const ippurePromise = timedRequest("IPPure", "GET", {
-        url: "https://my.ippure.com/v1/info",
-        node,
-        timeout: 3200,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const json = safeJson(res.body);
-        const ip = normalizeIP(json && json.ip);
-        return json && isIPv4(ip)
-            ? { ok: true, source: "IPPure", ip, data: json, ms: res.ms }
-            : { ok: false, error: "IPPure JSON 无效" };
-    });
+    if (previewSeed && previewSeed.ippure && previewSeed.ippure.ok && isIPv4(previewSeed.ip)) {
+        ippurePromise = Promise.resolve(previewSeed.ippure);
+        cfTracePromise = previewSeed.cfTrace && previewSeed.cfTrace.ok
+            ? Promise.resolve(previewSeed.cfTrace)
+            : timedRequest("cf-trace", "GET", {
+                url: "https://1.1.1.1/cdn-cgi/trace",
+                node,
+                timeout: 2200,
+                headers: { "User-Agent": IPPURE_UA, "Cache-Control": "no-cache" },
+            }, telemetry).then((res) => {
+                if (!res.ok) return { ok: false, error: res.error };
+                const fields = parseTrace(res.body);
+                const traceIp = normalizeIP(fields.ip);
+                return isIPv4(traceIp)
+                    ? { ok: true, source: "Cloudflare Trace", ip: traceIp, loc: cleanStr(fields.loc).toUpperCase(), colo: cleanStr(fields.colo), warp: cleanStr(fields.warp), ms: res.ms }
+                    : { ok: false, error: "未返回 IPv4" };
+            });
+        ipifyPromise = previewSeed.nonCf && previewSeed.nonCf.ok
+            ? Promise.resolve(previewSeed.nonCf)
+            : timedRequest("ipify-v4", "GET", {
+                url: "https://api4.ipify.org?format=json",
+                node,
+                timeout: 2600,
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((res) => {
+                if (!res.ok) return { ok: false, error: res.error };
+                const json = safeJson(res.body);
+                const v4 = normalizeIP(json && json.ip);
+                return isIPv4(v4) ? { ok: true, source: "ipify", ip: v4, ms: res.ms } : { ok: false, error: "ipify 无效" };
+            });
+        identPromise = Promise.resolve({ ok: false, error: "跳过" });
+        awsPromise = Promise.resolve({ ok: false, error: "跳过" });
+        ipv6Promise = Promise.resolve(previewSeed.ipv6 ? { ok: true, ip: previewSeed.ipv6, ms: 0 } : { ok: false, ip: "" });
+        anchor = previewSeed.ippure;
+    } else {
+        const probes = launchPhase1Probes(node, telemetry);
+        ippurePromise = probes.ippurePromise;
+        ipifyPromise = probes.ipifyPromise;
+        identPromise = probes.identPromise;
+        awsPromise = probes.awsPromise;
+        cfTracePromise = probes.cfTracePromise;
+        ipv6Promise = probes.ipv6Promise;
+        const nonCfPromise = firstValidIPv4([ipifyPromise, identPromise, awsPromise]);
+        anchor = await resolvePrimaryAnchor(ippurePromise, nonCfPromise, cfTracePromise, isQuick ? 2400 : 2800);
+    }
 
-    const ipifyPromise = timedRequest("ipify-v4", "GET", {
-        url: "https://api4.ipify.org?format=json",
-        node,
-        timeout: 3500,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const json = safeJson(res.body);
-        const ip = normalizeIP(json && json.ip);
-        return isIPv4(ip)
-            ? { ok: true, source: "ipify", ip, ms: res.ms }
-            : { ok: false, error: "ipify 无效" };
-    });
-
-    const identPromise = timedRequest("ident-v4", "GET", {
-        url: "https://v4.ident.me/",
-        node,
-        timeout: 3500,
-        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const ip = normalizeIP(res.body);
-        return isIPv4(ip)
-            ? { ok: true, source: "ident.me", ip, ms: res.ms }
-            : { ok: false, error: "ident.me 无效" };
-    });
-
-    const awsPromise = timedRequest("aws-checkip", "GET", {
-        url: "https://checkip.amazonaws.com/",
-        node,
-        timeout: 3500,
-        headers: { "User-Agent": USER_AGENT, Accept: "text/plain" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, error: res.error };
-        const ip = normalizeIP(res.body);
-        return isIPv4(ip)
-            ? { ok: true, source: "AWS checkip", ip, ms: res.ms }
-            : { ok: false, error: "AWS checkip 无效" };
-    });
-
-    const ipv6Promise = timedRequest("ipify-v6", "GET", {
-        url: "https://api6.ipify.org?format=json",
-        node,
-        timeout: 1100,
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-    }, telemetry).then((res) => {
-        if (!res.ok) return { ok: false, ip: "" };
-        const json = safeJson(res.body);
-        const ip = normalizeIP(json && json.ip);
-        return isIPv6(ip) ? { ok: true, ip, ms: res.ms } : { ok: false, ip: "" };
-    });
-
-    // Wait ONLY for the first valid IPv4 to launch Phase 2 immediately
-    const firstHit = await firstValidIPv4([ipifyPromise, identPromise, awsPromise, ippurePromise, cfTracePromise]);
     const phase1Ms = Date.now() - tStart;
-    if (!firstHit || !isIPv4(firstHit.ip)) {
+    if (!anchor || !isIPv4(anchor.ip)) {
         throw new Error("未检测到节点有效 IPv4 出口（请检查节点连通性）");
     }
 
     const hardBudget = isQuick ? HARD_DEADLINE_QUICK_MS : HARD_DEADLINE_WEB_MS;
-    const deadline = Math.min(tStart + (isQuick ? 8500 : 9500), Date.now() + hardBudget);
+    const deadline = Math.min(tStart + (isQuick ? 9500 : 11000), Date.now() + hardBudget);
     const rem = (cap, floor) => Math.max(floor || 800, Math.min(cap, deadline - Date.now()));
 
-    const ip = firstHit.ip;
+    const ip = anchor.ip;
     const encodedIp = encodeURIComponent(ip);
     const revIp = ip.split(".").reverse().join(".");
     const loonLocal = loonLocalLookup(ip);
 
-    // Phase 2: Fire ALL verified keyless intelligence sources concurrently via DIRECT
-    const p2Timeout = rem(isQuick ? 3200 : 3600, 1200);
+    // Phase 2: Independent high-precision sources with smart anti-429 / anti-GFW routing
+    const p2Timeout = rem(isQuick ? 3600 : 4200, 1300);
+    const parseIpinfoWidget = (r) => {
+        if (!r || !r.ok) return null;
+        const j = safeJson(r.body);
+        return j && j.data && normalizeIP(j.data.ip || j.input) === ip ? j.data : null;
+    };
+
     const phase2Map = {
         ipinfo: timedRequest("IPinfo", "GET", {
             url: `https://ipinfo.io/widget/demo/${encodedIp}`,
-            node: "DIRECT",
-            timeout: p2Timeout,
+            node,
+            timeout: Math.min(p2Timeout, 2600),
             headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
         }, telemetry).then((r) => {
-            if (r.ok) {
-                const j = safeJson(r.body);
-                if (j && j.data && normalizeIP(j.data.ip || j.input) === ip) return j.data;
-            }
+            const parsed = parseIpinfoWidget(r);
+            if (parsed) return parsed;
             const leftMs = deadline - Date.now();
-            if (leftMs < 700) return null;
-            return timedRequest("IPinfo-json", "GET", {
-                url: `https://ipinfo.io/${encodedIp}/json`,
-                node: "DIRECT",
-                timeout: Math.min(2000, leftMs),
-                headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-            }, telemetry).then((r2) => {
-                if (!r2.ok) return null;
-                const j2 = safeJson(r2.body);
-                if (!j2 || normalizeIP(j2.ip) !== ip) return null;
-                const orgStr = cleanStr(j2.org);
-                const m = orgStr.match(/^(AS\d+)\s*(.*)$/i);
-                return {
-                    ip: j2.ip,
-                    city: j2.city,
-                    region: j2.region,
-                    country: j2.country,
-                    loc: j2.loc,
-                    timezone: j2.timezone,
-                    hostname: j2.hostname,
-                    asn: m ? { asn: m[1].toUpperCase(), name: m[2].trim() } : null,
-                };
+            if (leftMs < 900) return null;
+            return timedRequest("IPinfo-route", "GET", {
+                url: `https://ipinfo.io/widget/demo/${encodedIp}`,
+                timeout: Math.min(2200, leftMs),
+                headers: { "User-Agent": USER_AGENT, Accept: "application/json", Referer: "https://ipinfo.io/" },
+            }, telemetry).then((rRoute) => {
+                const parsedRoute = parseIpinfoWidget(rRoute);
+                if (parsedRoute) return parsedRoute;
+                const left2 = deadline - Date.now();
+                if (left2 < 700) return null;
+                return timedRequest("IPinfo-json", "GET", {
+                    url: `https://ipinfo.io/${encodedIp}/json`,
+                    timeout: Math.min(1800, left2),
+                    headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+                }, telemetry).then((r2) => {
+                    if (!r2.ok) return null;
+                    const j2 = safeJson(r2.body);
+                    if (!j2 || normalizeIP(j2.ip) !== ip) return null;
+                    const orgStr = cleanStr(j2.org);
+                    const m = orgStr.match(/^(AS\d+)\s*(.*)$/i);
+                    return {
+                        ip: j2.ip,
+                        city: j2.city,
+                        region: j2.region,
+                        country: j2.country,
+                        loc: j2.loc,
+                        timezone: j2.timezone,
+                        hostname: j2.hostname,
+                        asn: m ? { asn: m[1].toUpperCase(), name: m[2].trim() } : null,
+                        _basicFallback: true,
+                    };
+                });
             });
         }),
 
-        ipquery: timedRequest("ipquery", "GET", {
-            url: `https://api.ipquery.io/${encodedIp}`,
-            node: "DIRECT",
-            timeout: p2Timeout,
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        proxycheck: timedRequest("proxycheck-v3", "GET", {
+            url: `https://proxycheck.io/v3/${encodedIp}`,
+            node,
+            timeout: Math.min(p2Timeout, 2800),
+            headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
         }, telemetry).then((r) => {
-            if (!r.ok) return null;
-            const j = safeJson(r.body);
-            return j && normalizeIP(j.ip) === ip ? j : null;
-        }),
-
-        proxycheck: timedRequest("proxycheck", "GET", {
-            url: `https://proxycheck.io/v2/${encodedIp}?vpn=1&asn=1&risk=1`,
-            node: "DIRECT",
-            timeout: p2Timeout,
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-        }, telemetry).then((r) => {
-            if (!r.ok) return null;
-            const j = safeJson(r.body);
-            return j && j.status === "ok" && j[ip] ? j[ip] : null;
+            if (r.ok) {
+                const parsed = parseProxycheckV3(safeJson(r.body), ip);
+                if (parsed) return parsed;
+            }
+            const leftMs = deadline - Date.now();
+            if (leftMs < 900) return null;
+            return timedRequest("proxycheck-route", "GET", {
+                url: `https://proxycheck.io/v3/${encodedIp}`,
+                timeout: Math.min(2200, leftMs),
+                headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
+            }, telemetry).then((r2) => (r2.ok ? parseProxycheckV3(safeJson(r2.body), ip) : null));
         }),
 
         ipapi: timedRequest("ip-api", "GET", {
             url: `http://ip-api.com/json/${encodedIp}?fields=66846719`,
-            node: "DIRECT",
             timeout: p2Timeout,
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
             if (!r.ok) return null;
             const j = safeJson(r.body);
             return j && j.status === "success" && normalizeIP(j.query) === ip ? j : null;
         }),
 
-        ip968: timedRequest("ip968", "GET", {
-            url: `https://ip968.com/api/v1/lookup?ip=${encodedIp}`,
-            node: "DIRECT",
+        ipwhois: timedRequest("ipwho.is", "GET", {
+            url: `https://ipwho.is/${encodedIp}`,
             timeout: p2Timeout,
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
             if (!r.ok) return null;
             const j = safeJson(r.body);
-            return j && normalizeIP(j.ip) === ip ? j : null;
+            return j && j.success === true && normalizeIP(j.ip) === ip ? j : null;
         }),
 
         ip2location: timedRequest("IP2Location", "GET", {
             url: `https://www.ip2location.io/${encodedIp}`,
-            node: "DIRECT",
-            timeout: rem(isQuick ? 3400 : 3800, 1200),
-            headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
-        }, telemetry).then((r) => (r.ok ? parseIp2LocationHtml(r.body, ip) : null)),
+            timeout: rem(isQuick ? 3600 : 4200, 1400),
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
+        }, telemetry).then((r) => {
+            const parsed = r.ok ? parseIp2LocationHtml(r.body, ip) : null;
+            if (parsed) return parsed;
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1100 || r.status === 429) return null;
+            return timedRequest("IP2Location-direct", "GET", {
+                url: `https://www.ip2location.io/${encodedIp}`,
+                node: "DIRECT",
+                timeout: Math.min(2400, leftMs),
+                headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
+            }, telemetry).then((r2) => (r2.ok ? parseIp2LocationHtml(r2.body, ip) : null));
+        }),
 
         scamalytics: timedRequest("Scamalytics", "GET", {
             url: `https://scamalytics.com/ip/${encodedIp}`,
-            node: "DIRECT",
-            timeout: rem(isQuick ? 3400 : 3800, 1200),
-            headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
-        }, telemetry).then((r) => (r.ok ? parseScamalyticsHtml(r.body, ip) : null)),
+            timeout: rem(isQuick ? 3600 : 4200, 1400),
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
+        }, telemetry).then((r) => {
+            const parsed = r.ok ? parseScamalyticsHtml(r.body, ip) : null;
+            if (parsed) return parsed;
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1100 || r.status === 429) return null;
+            return timedRequest("Scamalytics-direct", "GET", {
+                url: `https://scamalytics.com/ip/${encodedIp}`,
+                node: "DIRECT",
+                timeout: Math.min(2400, leftMs),
+                headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0", Accept: "text/html,application/xhtml+xml" },
+            }, telemetry).then((r2) => (r2.ok ? parseScamalyticsHtml(r2.body, ip) : null));
+        }),
 
         rdap: timedRequest("RDAP", "GET", {
             url: `https://rdap.org/ip/${encodedIp}`,
-            node: "DIRECT",
-            timeout: rem(isQuick ? 3400 : 3800, 1200),
-            headers: { "User-Agent": USER_AGENT, Accept: "application/rdap+json, application/json" },
-        }, telemetry).then((r) => (r.ok ? parseRdap(safeJson(r.body)) : null)),
+            timeout: rem(2600, 1000),
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/rdap+json, application/json" },
+        }, telemetry).then((r) => {
+            const parsed = r.ok ? parseRdap(safeJson(r.body)) : null;
+            if (parsed && parsed.country) return parsed;
+            const leftMs = deadline - Date.now();
+            if (leftMs < 1000) return parsed;
+            return timedRequest("RIPEstat-RIR", "GET", {
+                url: `https://stat.ripe.net/data/rir/data.json?resource=${encodedIp}`,
+                timeout: Math.min(2200, leftMs),
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
+            }, telemetry).then((r2) => (r2.ok ? (parseRipeRir(safeJson(r2.body)) || parsed) : parsed));
+        }),
 
         ptr: timedRequest("DoH-PTR", "GET", {
             url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.in-addr.arpa`)}&type=PTR`,
             node: "DIRECT",
-            timeout: rem(1800, 800),
-            headers: { Accept: "application/dns-json", "User-Agent": USER_AGENT },
+            timeout: rem(2000, 800),
+            headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
         }, telemetry).then((r) => (r.ok ? parseDohPtr(safeJson(r.body)) : null)),
 
         sfs: timedRequest("StopForumSpam", "GET", {
             url: `https://api.stopforumspam.org/api?ip=${encodedIp}&json`,
-            node: "DIRECT",
-            timeout: rem(isQuick ? 3000 : 3400, 1100),
-            headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+            timeout: rem(isQuick ? 3200 : 3600, 1100),
+            headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
         }, telemetry).then((r) => {
             if (!r.ok) return null;
             const j = safeJson(r.body);
@@ -847,8 +1033,8 @@ async function collectFullReport(node, opts) {
             timedRequest(`DNSBL:${entry.label}`, "GET", {
                 url: `https://223.5.5.5/resolve?name=${encodeURIComponent(`${revIp}.${entry.zone}`)}&type=A`,
                 node: "DIRECT",
-                timeout: rem(2200, 900),
-                headers: { Accept: "application/dns-json", "User-Agent": USER_AGENT },
+                timeout: rem(2400, 900),
+                headers: { Accept: "application/dns-json", "User-Agent": IPPURE_UA },
             }, telemetry).then((r) => parseDnsblResult(entry, r))
         )),
 
@@ -860,7 +1046,7 @@ async function collectFullReport(node, opts) {
                 url: `http://ip-api.com/json/${encodeURIComponent(entryIp)}?fields=status,countryCode,country,regionName,city,isp,org,as,query&lang=zh-CN`,
                 node: "DIRECT",
                 timeout: rem(2200, 900),
-                headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+                headers: { "User-Agent": IPPURE_UA, Accept: "application/json" },
             }, telemetry).then((r) => {
                 if (!r.ok) return { ip: entryIp, geo: null };
                 const j = safeJson(r.body);
@@ -870,7 +1056,7 @@ async function collectFullReport(node, opts) {
     };
 
     const p2Keys = Object.keys(phase2Map);
-    const p2BarrierMs = Math.max(1200, Math.min(isQuick ? 3400 : 3800, deadline - Date.now()));
+    const p2BarrierMs = Math.max(1400, Math.min(hardBudget, deadline - Date.now()));
     const allPromises = [
         cfTracePromise,
         ippurePromise,
@@ -889,24 +1075,24 @@ async function collectFullReport(node, opts) {
         { ok: false, ip: "" },
         ...p2Keys.map((k) => (k === "dnsbl" ? DNSBL_ZONES.map((entry) => ({ zone: entry.zone, label: entry.label, checked: false, listed: false, code: "", error: "超时" })) : null)),
     ];
-    // Remaining Phase 1 probes are optional after firstHit so CF-Worker nodes never stall on CF-owned endpoints
+    // IPPure (index 1) is NOT optional so it is never cut off prematurely; secondary Phase 1 & slow RIR/entry remain optional
     const p1Count = 6;
     const optionalIndices = new Set([
-        0, 1, 2, 3, 4, 5,
+        0, 2, 3, 4, 5,
         p1Count + p2Keys.indexOf("rdap"),
         p1Count + p2Keys.indexOf("entrance"),
     ]);
-    const [cfTrace, ippureRes, ipifyRes, identRes, awsRes, ipv6Res, ...p2Values] = await settleWithinWindow(allPromises, allDefaults, p2BarrierMs, optionalIndices, 150);
+    const [cfTrace, ippureRes, ipifyRes, identRes, awsRes, ipv6Res, ...p2Values] = await settleWithinWindow(allPromises, allDefaults, p2BarrierMs, optionalIndices, 280);
 
     const raw = { loonLocal };
     p2Keys.forEach((k, idx) => { raw[k] = p2Values[idx]; });
 
     const observations = [];
-    if (cfTrace.ok) observations.push({ source: "Cloudflare Trace", ip: cfTrace.ip, detail: [cfTrace.loc, cfTrace.colo].filter(Boolean).join(" · ") });
-    if (ipifyRes.ok) observations.push({ source: "ipify", ip: ipifyRes.ip, detail: "" });
-    if (identRes.ok) observations.push({ source: "ident.me", ip: identRes.ip, detail: "" });
-    if (awsRes.ok) observations.push({ source: "AWS checkip", ip: awsRes.ip, detail: "" });
-    if (ippureRes.ok) observations.push({ source: "IPPure", ip: ippureRes.ip, detail: ippureRes.data && ippureRes.data.countryCode ? ippureRes.data.countryCode : "" });
+    if (ippureRes.ok) observations.push({ source: "IPPure", channel: "cf", ip: ippureRes.ip, detail: ippureRes.data && ippureRes.data.countryCode ? ippureRes.data.countryCode : "" });
+    if (cfTrace.ok) observations.push({ source: "Cloudflare Trace", channel: "cf", ip: cfTrace.ip, detail: [cfTrace.loc, cfTrace.colo].filter(Boolean).join(" · ") });
+    if (ipifyRes.ok) observations.push({ source: "ipify", channel: "non_cf", ip: ipifyRes.ip, detail: "" });
+    if (identRes.ok) observations.push({ source: "ident.me", channel: "non_cf", ip: identRes.ip, detail: "" });
+    if (awsRes.ok) observations.push({ source: "AWS checkip", channel: "non_cf", ip: awsRes.ip, detail: "" });
 
     const ippureSplit = !!(ippureRes.ok && ippureRes.ip !== ip);
     raw.ippure = ippureRes.ok
@@ -923,10 +1109,11 @@ async function collectFullReport(node, opts) {
     const factors = buildRiskFactors(raw, types.verdict.kind);
     const dnsbl = buildDnsblSummary(raw.dnsbl || [], raw.sfs, ptrInfo, raw.rdap);
     const audit = buildAudit(raw, telemetry, phase1Ms, Date.now() - tStart);
-    const verdict = computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit);
+    const verdict = computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit, raw);
 
     return {
         version: VERSION,
+        algoVersion: ALGO_VERSION,
         node,
         ip,
         ipv6: ipv6Res.ok ? ipv6Res.ip : "",
@@ -954,21 +1141,21 @@ async function collectFullReport(node, opts) {
 
 function buildIdentity(ip, raw, ptrInfo) {
     const ippureSame = raw.ippure && !raw.ippure._egressMismatch ? raw.ippure : null;
+    const cfTraceSame = raw.cfTrace && raw.cfTrace.ip === ip ? raw.cfTrace : null;
     const countryVotes = [];
     const addVote = (source, code, weight) => {
         const c = cleanCountry(code);
         if (c) countryVotes.push({ source, code: c, weight });
     };
 
+    addVote("IPPure", ippureSame && ippureSame.countryCode, 2.4);
     addVote("IPinfo", raw.ipinfo && raw.ipinfo.country, 2.2);
-    addVote("ipquery", raw.ipquery && raw.ipquery.location && raw.ipquery.location.country_code, 1.5);
-    addVote("proxycheck", raw.proxycheck && raw.proxycheck.isocode, 1.5);
-    addVote("ip-api", raw.ipapi && raw.ipapi.countryCode, 1.5);
-    addVote("ip968", raw.ip968 && raw.ip968.countryCode, 1.2);
-    addVote("IP2Location", raw.ip2location && raw.ip2location.country_code, 1.4);
-    addVote("Scamalytics", raw.scamalytics && raw.scamalytics.countryCode, 1.3);
-    addVote("IPPure", ippureSame && ippureSame.countryCode, 1.5);
-    addVote("CF Trace", raw.cfTrace && raw.cfTrace.loc, 1.8);
+    addVote("proxycheck", raw.proxycheck && raw.proxycheck.isocode, 1.6);
+    addVote("ip-api", raw.ipapi && raw.ipapi.countryCode, 1.6);
+    addVote("ipwho.is", raw.ipwhois && raw.ipwhois.country_code, 1.4);
+    addVote("IP2Location", raw.ip2location && raw.ip2location.country_code, 1.1);
+    addVote("Scamalytics", raw.scamalytics && raw.scamalytics.countryCode, 1.0);
+    addVote("CF Trace", cfTraceSame && cfTraceSame.loc, 1.6);
     addVote("Loon GeoIP", raw.loonLocal && raw.loonLocal.countryCode, 1.0);
 
     const voteTotals = {};
@@ -989,31 +1176,29 @@ function buildIdentity(ip, raw, ptrInfo) {
 
     const asn = firstNonEmpty([
         cleanASN(raw.ipinfo && raw.ipinfo.asn && raw.ipinfo.asn.asn),
-        cleanASN(raw.ipquery && raw.ipquery.isp && raw.ipquery.isp.asn),
+        cleanASN(ippureSame && ippureSame.asn),
         cleanASN(raw.proxycheck && raw.proxycheck.asn),
         cleanASN(raw.ip2location && (raw.ip2location.asn || (raw.ip2location.as_info && raw.ip2location.as_info.as_number))),
         cleanASN(raw.ipapi && raw.ipapi.as),
-        cleanASN(ippureSame && ippureSame.asn),
-        cleanASN(raw.ip968 && raw.ip968.asn),
+        cleanASN(raw.ipwhois && raw.ipwhois.connection && raw.ipwhois.connection.asn),
         cleanASN(raw.loonLocal && raw.loonLocal.asn),
     ]);
 
     const org = firstNonEmpty([
         cleanStr(raw.ipinfo && raw.ipinfo.asn && raw.ipinfo.asn.name),
-        cleanStr(raw.proxycheck && raw.proxycheck.provider),
-        cleanStr(raw.ipquery && raw.ipquery.isp && raw.ipquery.isp.org),
-        cleanStr(raw.ip2location && raw.ip2location.as),
         cleanStr(ippureSame && ippureSame.asOrganization),
-        cleanStr(raw.ip968 && raw.ip968.asOrganization),
+        cleanStr(raw.proxycheck && raw.proxycheck.provider),
+        cleanStr(raw.ip2location && raw.ip2location.as),
+        cleanStr(raw.ipwhois && raw.ipwhois.connection && raw.ipwhois.connection.org),
         cleanStr(raw.ipapi && raw.ipapi.org),
         cleanStr(raw.loonLocal && raw.loonLocal.org),
     ]);
 
     const isp = firstNonEmpty([
+        cleanStr(raw.ipwhois && raw.ipwhois.connection && raw.ipwhois.connection.isp),
         cleanStr(raw.ipapi && raw.ipapi.isp),
         cleanStr(raw.proxycheck && raw.proxycheck.organisation),
         cleanStr(raw.ip2location && raw.ip2location.isp),
-        cleanStr(raw.ip968 && raw.ip968.isp),
         org,
     ]);
 
@@ -1025,30 +1210,36 @@ function buildIdentity(ip, raw, ptrInfo) {
     ]);
 
     const city = firstNonEmpty([
+        cleanStr(ippureSame && ippureSame.city),
         cleanStr(raw.ipinfo && raw.ipinfo.city),
         cleanStr(raw.ipapi && raw.ipapi.city),
-        cleanStr(raw.ipquery && raw.ipquery.location && raw.ipquery.location.city),
+        cleanStr(raw.ipwhois && raw.ipwhois.city),
         cleanStr(raw.proxycheck && raw.proxycheck.city),
-        cleanStr(raw.ip968 && raw.ip968.city),
     ]);
 
     const region = firstNonEmpty([
+        cleanStr(ippureSame && ippureSame.region),
         cleanStr(raw.ipinfo && raw.ipinfo.region),
         cleanStr(raw.ipapi && raw.ipapi.regionName),
+        cleanStr(raw.ipwhois && raw.ipwhois.region),
         cleanStr(raw.proxycheck && raw.proxycheck.region),
-        cleanStr(raw.ip968 && raw.ip968.region),
     ]);
 
     const timezone = firstNonEmpty([
+        cleanStr(ippureSame && ippureSame.timezone),
         cleanStr(raw.ipinfo && raw.ipinfo.timezone),
         cleanStr(raw.ipapi && raw.ipapi.timezone),
+        cleanStr(raw.ipwhois && raw.ipwhois.timezone && raw.ipwhois.timezone.id),
         cleanStr(raw.proxycheck && raw.proxycheck.timezone),
-        cleanStr(raw.ipquery && raw.ipquery.location && raw.ipquery.location.timezone),
     ]);
 
     let lat = null;
     let lon = null;
-    if (raw.ipinfo && typeof raw.ipinfo.loc === "string" && raw.ipinfo.loc.includes(",")) {
+    if (ippureSame && numOrNull(ippureSame.latitude) !== null && numOrNull(ippureSame.longitude) !== null) {
+        lat = numOrNull(ippureSame.latitude);
+        lon = numOrNull(ippureSame.longitude);
+    }
+    if (lat === null && raw.ipinfo && typeof raw.ipinfo.loc === "string" && raw.ipinfo.loc.includes(",")) {
         const parts = raw.ipinfo.loc.split(",");
         lat = numOrNull(parts[0]);
         lon = numOrNull(parts[1]);
@@ -1057,11 +1248,14 @@ function buildIdentity(ip, raw, ptrInfo) {
         lat = numOrNull(raw.ipapi.lat);
         lon = numOrNull(raw.ipapi.lon);
     }
+    if (lat === null && raw.ipwhois) {
+        lat = numOrNull(raw.ipwhois.latitude);
+        lon = numOrNull(raw.ipwhois.longitude);
+    }
 
     const anycastVendor = ANYCAST_CDN_ASNS[asn] || "";
     const broadcastSignals = [];
     if (ippureSame && ippureSame.isBroadcast === true) broadcastSignals.push("IPPure 标记广播");
-    if (raw.ip968 && raw.ip968.isBroadcast === true) broadcastSignals.push("ip968 标记广播");
     if (registeredCode && countryCode && registeredCode !== countryCode) {
         broadcastSignals.push(`注册地 ${registeredCode} ≠ 使用地 ${countryCode}`);
     }
@@ -1074,12 +1268,15 @@ function buildIdentity(ip, raw, ptrInfo) {
     } else if (broadcastSignals.length > 0) {
         nativeStatus = "broadcast";
         nativeLabel = "广播 IP (Broadcast)";
+    } else if (ippureSame && ippureSame.isBroadcast === false && registeredCode && countryCode && registeredCode === countryCode) {
+        nativeStatus = "native";
+        nativeLabel = "原生 IP (Native · IPPure & RIR 一致)";
+    } else if (ippureSame && ippureSame.isBroadcast === false) {
+        nativeStatus = "native";
+        nativeLabel = "原生 IP (Native · IPPure)";
     } else if (registeredCode && countryCode && registeredCode === countryCode) {
         nativeStatus = "native";
         nativeLabel = "原生 IP (Native · RIR 一致)";
-    } else if (ippureSame && ippureSame.isBroadcast === false) {
-        nativeStatus = "native";
-        nativeLabel = "原生 IP (Native)";
     }
 
     const locationParts = uniqueStrings([
@@ -1113,7 +1310,7 @@ function buildIdentity(ip, raw, ptrInfo) {
         broadcastSignals,
         rdapName: cleanStr(raw.rdap && raw.rdap.name),
         rdapRange: cleanStr(raw.rdap && raw.rdap.range),
-        cfColo: cleanStr(raw.cfTrace && raw.cfTrace.colo),
+        cfColo: cleanStr(cfTraceSame && cfTraceSame.colo),
     };
 }
 
@@ -1121,47 +1318,56 @@ function buildTypes(raw, ptrInfo, identity) {
     const ippureSame = raw.ippure && !raw.ippure._egressMismatch ? raw.ippure : null;
     const rows = [];
 
-    if (raw.ipinfo && ((raw.ipinfo.asn && raw.ipinfo.asn.type) || (raw.ipinfo.company && raw.ipinfo.company.type) || (raw.ipinfo.privacy && raw.ipinfo.privacy.hosting))) {
-        rows.push({
-            source: "IPinfo",
-            usage: normType(raw.ipinfo.asn && raw.ipinfo.asn.type),
-            company: normType(raw.ipinfo.company && raw.ipinfo.company.type),
-            note: raw.ipinfo.privacy && raw.ipinfo.privacy.hosting ? "privacy.hosting=true" : "",
-        });
-    }
-    if (raw.ip2location) {
-        rows.push({
-            source: "IP2Location",
-            usage: normType(raw.ip2location.usage_type),
-            company: normType(raw.ip2location.as_info && raw.ip2location.as_info.as_usage_type),
-            note: raw.ip2location.net_speed ? `速率:${raw.ip2location.net_speed}` : "",
-        });
-    }
-    if (raw.proxycheck) {
-        const subDev = raw.proxycheck.devices && numOrNull(raw.proxycheck.devices.subnet);
-        rows.push({
-            source: "proxycheck",
-            usage: normType(raw.proxycheck.type),
-            company: raw.proxycheck.proxy === "yes" ? "代理 (proxy)" : "非代理",
-            note: subDev !== null ? `同段活跃设备 ${subDev}` : "",
-        });
-    }
-    if (raw.ipquery && raw.ipquery.risk) {
-        const rk = raw.ipquery.risk;
-        const u = rk.is_mobile ? "移动网络 (mobile)" : rk.is_datacenter ? "机房 (datacenter)" : "宽带/常规 (isp)";
-        rows.push({ source: "ipquery", usage: u, company: "", note: "" });
-    }
-    if (raw.ipapi) {
-        const u = raw.ipapi.mobile ? "移动网络 (mobile)" : raw.ipapi.hosting ? "机房 (hosting)" : "宽带/常规 (isp)";
-        rows.push({ source: "ip-api", usage: u, company: "", note: raw.ipapi.proxy ? "proxy=true" : "" });
-    }
     if (ippureSame) {
         const u = ippureSame.isResidential === true ? "住宅/家宽 (residential)" : "机房/商用 (hosting)";
         rows.push({ source: "IPPure", usage: u, company: "", note: ippureSame.isBroadcast ? "广播段" : "原生段" });
     }
-    if (raw.ip968) {
-        const u = raw.ip968.isResidential ? "住宅/家宽 (residential)" : raw.ip968.isDatacenter ? "机房 (datacenter)" : "商用/宽带";
-        rows.push({ source: "ip968", usage: u, company: "", note: "" });
+    const ipinfoHasType = !!(raw.ipinfo && !raw.ipinfo._basicFallback && (
+        (raw.ipinfo.asn && raw.ipinfo.asn.type)
+        || (raw.ipinfo.company && raw.ipinfo.company.type)
+        || (raw.ipinfo.privacy && typeof raw.ipinfo.privacy.hosting === "boolean")
+        || typeof raw.ipinfo.is_hosting === "boolean"
+        || typeof raw.ipinfo.is_mobile === "boolean"
+    ));
+    if (ipinfoHasType) {
+        const isHost = !!(raw.ipinfo.is_hosting || (raw.ipinfo.privacy && raw.ipinfo.privacy.hosting));
+        rows.push({
+            source: "IPinfo",
+            usage: normType(raw.ipinfo.asn && raw.ipinfo.asn.type),
+            company: normType(raw.ipinfo.company && raw.ipinfo.company.type),
+            note: isHost ? "hosting=true" : (raw.ipinfo.is_mobile ? "mobile=true" : ""),
+        });
+    }
+    if (raw.ip2location) {
+        const px = raw.ip2location.proxy || {};
+        const notes = [];
+        if (px.is_residential_proxy) notes.push("住宅代理");
+        if (px.provider && px.provider !== "-") notes.push(px.provider);
+        else if (raw.ip2location.net_speed) notes.push(`速率:${raw.ip2location.net_speed}`);
+        rows.push({
+            source: "IP2Location",
+            usage: normType(raw.ip2location.usage_type),
+            company: normType(raw.ip2location.as_info && raw.ip2location.as_info.as_usage_type),
+            note: notes.join(" · "),
+        });
+    }
+    if (raw.proxycheck) {
+        const subDev = raw.proxycheck.devices && numOrNull(raw.proxycheck.devices.subnet);
+        const isPx = raw.proxycheck.proxy === true || raw.proxycheck.proxy === "yes";
+        rows.push({
+            source: "proxycheck v3",
+            usage: normType(raw.proxycheck.type),
+            company: isPx ? "代理 (proxy)" : (raw.proxycheck.hosting ? "机房 (hosting)" : "非代理"),
+            note: subDev !== null ? `同段活跃设备 ${subDev}` : "",
+        });
+    }
+    if (raw.ipapi && (raw.ipapi.mobile || raw.ipapi.hosting || raw.ipapi.proxy)) {
+        const u = raw.ipapi.mobile ? "移动网络 (mobile)" : raw.ipapi.hosting ? "机房 (hosting)" : "常规/未标机房";
+        rows.push({ source: "ip-api", usage: u, company: "", note: raw.ipapi.proxy ? "proxy=true" : "" });
+    }
+    if (raw.scamalytics && raw.scamalytics.flags && (typeof raw.scamalytics.flags.datacenter === "boolean" || raw.scamalytics.flags.residentialProxy === true)) {
+        const u = raw.scamalytics.flags.datacenter ? "机房/服务器 (Server)" : "非服务器";
+        rows.push({ source: "Scamalytics", usage: u, company: "", note: raw.scamalytics.flags.residentialProxy ? "标记住宅代理" : "" });
     }
     if (ptrInfo.hostname) {
         rows.push({ source: "PTR 反解", usage: ptrInfo.label, company: "", note: ptrInfo.hostname });
@@ -1175,49 +1381,48 @@ function buildTypes(raw, ptrInfo, identity) {
     let signals = 0;
 
     if (identity.anycastVendor) { cdnScore += 4.0; dchScore += 1.5; signals += 1; }
-    if (raw.ipinfo) {
+    if (ippureSame) {
+        if (ippureSame.isResidential === true) resScore += 3.0;
+        else dchScore += 2.8;
+        signals += 1;
+    }
+    if (ipinfoHasType) {
         const at = lower(raw.ipinfo.asn && raw.ipinfo.asn.type);
         const ct = lower(raw.ipinfo.company && raw.ipinfo.company.type);
-        const host = !!(raw.ipinfo.privacy && raw.ipinfo.privacy.hosting);
-        if (at === "isp" && ct === "isp" && !host) resScore += 2.6;
-        else if (at === "hosting" || ct === "hosting" || host) dchScore += 2.6;
+        const host = !!(raw.ipinfo.is_hosting || (raw.ipinfo.privacy && raw.ipinfo.privacy.hosting));
+        const mob = !!raw.ipinfo.is_mobile;
+        if (mob) mobScore += 2.4;
+        else if (host || at === "hosting" || ct === "hosting") dchScore += 2.6;
+        else if (at === "isp" && (ct === "isp" || !ct)) resScore += 2.6;
         else if (at === "business" || ct === "business") bizScore += 1.8;
         signals += 1;
     }
     if (raw.ip2location) {
         const u1 = upper(raw.ip2location.usage_type);
         const u2 = upper(raw.ip2location.as_info && raw.ip2location.as_info.as_usage_type);
+        const px = raw.ip2location.proxy || {};
         const combined = `${u1}/${u2}`;
-        if (combined.includes("CDN")) cdnScore += 2.2;
-        if (combined.includes("DCH")) dchScore += 2.2;
+        if (combined.includes("CDN")) cdnScore += 2.4;
+        if (combined.includes("DCH") || px.is_data_center) dchScore += 2.6;
         if (combined.includes("MOB")) mobScore += 2.2;
-        if (combined.includes("ISP") && !combined.includes("DCH")) resScore += 2.0;
+        if (combined.includes("ISP") && !combined.includes("DCH") && !combined.includes("CDN") && !px.is_data_center) resScore += 2.2;
         if (combined.includes("COM") || combined.includes("ORG")) bizScore += 1.4;
         signals += 1;
     }
     if (raw.proxycheck) {
         const pt = lower(raw.proxycheck.type);
-        if (pt.includes("residential")) resScore += 2.0;
-        else if (pt.includes("hosting") || pt.includes("vpn") || pt.includes("datacenter")) dchScore += 2.0;
-        else if (pt.includes("wireless") || pt.includes("mobile")) mobScore += 2.0;
-        else if (pt.includes("business")) bizScore += 1.5;
-        signals += 1;
-    }
-    if (raw.ipquery && raw.ipquery.risk) {
-        if (raw.ipquery.risk.is_mobile) mobScore += 1.5;
-        else if (raw.ipquery.risk.is_datacenter) dchScore += 1.5;
-        else resScore += 1.0;
-        signals += 1;
+        if (pt.includes("wireless") || pt.includes("mobile")) { mobScore += 2.2; signals += 1; }
+        else if (raw.proxycheck.hosting === true || pt.includes("hosting") || pt.includes("vpn") || pt.includes("datacenter")) { dchScore += 2.4; signals += 1; }
+        else if (pt.includes("residential")) { resScore += 2.2; signals += 1; }
+        else if (pt.includes("business")) { bizScore += 1.6; signals += 1; }
     }
     if (raw.ipapi) {
-        if (raw.ipapi.mobile) mobScore += 1.5;
-        else if (raw.ipapi.hosting) dchScore += 1.5;
-        else resScore += 1.0;
-        signals += 1;
+        // Never award residential points solely from hosting===false (ip-api misses many hosting ASNs)
+        if (raw.ipapi.mobile) { mobScore += 1.6; signals += 1; }
+        else if (raw.ipapi.hosting) { dchScore += 1.8; signals += 1; }
     }
-    if (ippureSame) {
-        if (ippureSame.isResidential === true) resScore += 1.8;
-        else dchScore += 1.5;
+    if (raw.scamalytics && raw.scamalytics.flags && raw.scamalytics.flags.datacenter === true) {
+        dchScore += 1.8;
         signals += 1;
     }
     if (ptrInfo.kind === "residential") { resScore += 1.5; signals += 1; }
@@ -1235,15 +1440,15 @@ function buildTypes(raw, ptrInfo, identity) {
         kind = "mobile";
         label = "移动蜂窝网络 (Mobile ISP)";
         detail = "运营商蜂窝出口，风控容忍度高";
-    } else if (resScore >= 4.0 && dchScore <= 1.6) {
+    } else if (resScore >= 4.5 && dchScore <= 1.8) {
         kind = "residential";
         label = "真住宅家宽 (Residential ISP)";
         detail = `多库强一致 (${signals} 路信号)，适合高风控服务`;
-    } else if (resScore >= 2.2 && dchScore >= 2.0) {
+    } else if (resScore >= 2.2 && dchScore >= 2.2) {
         kind = "dual_isp";
         label = "疑似双 ISP / 伪家宽 (Hybrid)";
         detail = "部分库标 ISP、部分库标机房，以目标站点实测为准";
-    } else if (dchScore >= 2.0) {
+    } else if (dchScore >= 2.4) {
         kind = "datacenter";
         label = "机房托管 IP (Datacenter)";
         detail = "明确数据中心属性，不建议当作纯家宽使用";
@@ -1263,46 +1468,53 @@ function buildTypes(raw, ptrInfo, identity) {
     };
 }
 
+function ippureLevelFromScore(sc) {
+    // Official ippure.com 6-tier scale: [0,15,25,40,50,70,100]
+    return levelFromBands(sc, [
+        [71, "极度风险", 4],
+        [51, "中度风险", 3],
+        [41, "轻度风险", 2],
+        [26, "中性", 1],
+        [16, "纯净", 0],
+        [0, "极度纯净", 0],
+    ]);
+}
+
 function buildRiskScores(raw) {
     const list = [];
 
     if (raw.ippure && numOrNull(raw.ippure.fraudScore) !== null) {
         const sc = numOrNull(raw.ippure.fraudScore);
+        const attr = [
+            raw.ippure.isResidential === true ? "住宅" : "机房",
+            raw.ippure.isBroadcast === true ? "广播" : "原生",
+        ].join("·");
         list.push({
             name: raw.ippure._egressMismatch ? "IPPure (分流出口)" : "IPPure",
             available: true,
             score: sc,
-            weight: raw.ippure._egressMismatch ? 0 : 0.22,
-            level: levelFromBands(sc, [[80, "极高风险", 4], [70, "高风险", 3], [40, "中风险", 2], [0, "低风险", 0]]),
-            detail: raw.ippure._egressMismatch ? `${sc} · 出口 ${raw.ippure.ip}` : `${sc} / 100`,
+            weight: raw.ippure._egressMismatch ? 0 : 0.50,
+            level: ippureLevelFromScore(sc),
+            detail: raw.ippure._egressMismatch ? `${sc} · 出口 ${raw.ippure.ip}` : `${sc} / 100 · ${attr}`,
         });
     } else {
         list.push(missingScore("IPPure"));
     }
 
-    if (raw.scamalytics && numOrNull(raw.scamalytics.score) !== null) {
-        const sc = numOrNull(raw.scamalytics.score);
-        list.push({
-            name: "Scamalytics",
-            available: true,
-            score: sc,
-            weight: 0.24,
-            level: levelFromBands(sc, [[90, "极高风险", 4], [60, "高风险", 3], [20, "中风险", 2], [0, "低风险", 0]]),
-            detail: `${sc} / 100${raw.scamalytics.isBlacklisted ? " · 外部黑名单" : ""}`,
-        });
-    } else {
-        list.push(missingScore("Scamalytics"));
-    }
-
     if (raw.ip2location && numOrNull(raw.ip2location.fraud_score) !== null) {
         const sc = numOrNull(raw.ip2location.fraud_score);
+        const px = raw.ip2location.proxy || {};
+        const tags = [];
+        if (px.is_residential_proxy) tags.push("住宅代理");
+        else if (px.proxy_type && px.proxy_type !== "-") tags.push(px.proxy_type);
+        if (px.provider && px.provider !== "-") tags.push(px.provider);
         list.push({
             name: "IP2Location",
             available: true,
             score: sc,
-            weight: 0.18,
+            weight: 0.20,
             level: levelFromBands(sc, [[66, "高风险", 3], [33, "中风险", 2], [0, "低风险", 0]]),
-            detail: `${sc} / 100`,
+            detail: `${sc} / 100${tags.length ? ` · ${tags.join(" ")}` : ""}`,
         });
     } else {
         list.push(missingScore("IP2Location"));
@@ -1310,44 +1522,40 @@ function buildRiskScores(raw) {
 
     if (raw.proxycheck && numOrNull(raw.proxycheck.risk) !== null) {
         const sc = numOrNull(raw.proxycheck.risk);
+        const tags = [];
+        if (raw.proxycheck.compromised) tags.push("受控");
+        if (raw.proxycheck.vpn) tags.push("VPN");
+        else if (raw.proxycheck.proxy === true || raw.proxycheck.proxy === "yes") tags.push("Proxy");
+        else if (raw.proxycheck.hosting) tags.push("Hosting");
         list.push({
             name: "proxycheck",
             available: true,
             score: sc,
-            weight: 0.16,
+            weight: 0.20,
             level: levelFromBands(sc, [[66, "高风险", 3], [33, "中风险", 2], [0, "低风险", 0]]),
-            detail: `${sc} / 100${raw.proxycheck.proxy === "yes" ? " · Proxy" : ""}`,
+            detail: `${sc} / 100${tags.length ? ` · ${tags.join("/")}` : ""}`,
         });
     } else {
         list.push(missingScore("proxycheck"));
     }
 
-    if (raw.ip968 && numOrNull(raw.ip968.fraudScore) !== null) {
-        const sc = numOrNull(raw.ip968.fraudScore);
+    if (raw.scamalytics && numOrNull(raw.scamalytics.score) !== null) {
+        const sc = numOrNull(raw.scamalytics.score);
+        const f = raw.scamalytics.flags || {};
+        const tags = [];
+        if (raw.scamalytics.isBlacklisted) tags.push("外部黑名单");
+        if (f.residentialProxy) tags.push("住宅代理");
+        else if (f.vpn) tags.push("匿名VPN");
         list.push({
-            name: "ip968",
+            name: "Scamalytics",
             available: true,
             score: sc,
             weight: 0.10,
-            level: levelFromBands(sc, [[75, "高风险", 3], [40, "中风险", 2], [0, "低风险", 0]]),
-            detail: `${sc} / 100`,
+            level: levelFromBands(sc, [[75, "极高风险", 4], [50, "高风险", 3], [20, "中风险", 2], [0, "低风险", 0]]),
+            detail: `${sc} / 100${tags.length ? ` · ${tags.join(" / ")}` : ""}`,
         });
     } else {
-        list.push(missingScore("ip968"));
-    }
-
-    if (raw.ipquery && raw.ipquery.risk && numOrNull(raw.ipquery.risk.risk_score) !== null) {
-        const sc = numOrNull(raw.ipquery.risk.risk_score);
-        list.push({
-            name: "ipquery",
-            available: true,
-            score: sc,
-            weight: 0.10,
-            level: levelFromBands(sc, [[70, "高风险", 3], [35, "中风险", 2], [0, "低风险", 0]]),
-            detail: `${sc} / 100`,
-        });
-    } else {
-        list.push(missingScore("ipquery"));
+        list.push(missingScore("Scamalytics"));
     }
 
     return list;
@@ -1381,13 +1589,14 @@ function buildRiskFactors(raw, natureKind) {
 
     if (raw.ip2location) {
         const p = raw.ip2location.proxy || {};
+        const usage = upper(`${raw.ip2location.usage_type || ""} ${(raw.ip2location.as_info && raw.ip2location.as_info.as_usage_type) || ""}`);
         pushSource("IP2Location", raw.ip2location.country_code, {
-            代理: anyTrue([raw.ip2location.is_proxy, p.is_public_proxy, p.is_web_proxy]),
+            代理: anyTrue([raw.ip2location.is_proxy, p.is_public_proxy, p.is_web_proxy, p.is_residential_proxy, p.is_consumer_privacy_network]),
             VPN: p.is_vpn,
             Tor: p.is_tor,
-            机房: p.is_data_center,
+            机房: anyTrue([p.is_data_center, /\b(DCH|CDN)\b/.test(usage)]),
             滥用: p.is_spammer,
-            机器人: anyTrue([p.is_web_crawler, p.is_scanner, p.is_botnet]),
+            机器人: anyTrue([p.is_web_crawler, p.is_ai_crawler, p.is_scanner, p.is_botnet]),
         });
     }
 
@@ -1395,32 +1604,24 @@ function buildRiskFactors(raw, natureKind) {
         const f = raw.scamalytics.flags;
         pushSource("Scamalytics", raw.scamalytics.countryCode, {
             VPN: f.vpn,
-            代理: anyTrue([f.publicProxy, f.webProxy]),
+            代理: anyTrue([f.publicProxy, f.webProxy, f.residentialProxy]),
             Tor: f.tor,
             机房: f.datacenter,
             中继: f.appleRelay,
-            黑名单: anyTrue([raw.scamalytics.isBlacklisted, f.firehol]),
+            黑名单: anyTrue([raw.scamalytics.isBlacklisted, f.firehol, f.ip2proxyLite]),
             机器人: f.robot,
         });
     }
 
     if (raw.proxycheck) {
-        const isProxy = raw.proxycheck.proxy === "yes";
+        const isProxy = raw.proxycheck.proxy === true || raw.proxycheck.proxy === "yes" || raw.proxycheck.anonymous === true;
         const pt = lower(raw.proxycheck.type);
         pushSource("proxycheck", raw.proxycheck.isocode, {
             代理: isProxy,
-            VPN: pt.includes("vpn"),
-            机房: pt.includes("hosting") || pt.includes("datacenter"),
-        });
-    }
-
-    if (raw.ipquery && raw.ipquery.risk) {
-        const r = raw.ipquery.risk;
-        pushSource("ipquery", raw.ipquery.location && raw.ipquery.location.country_code, {
-            VPN: r.is_vpn,
-            代理: r.is_proxy,
-            Tor: r.is_tor,
-            机房: r.is_datacenter,
+            VPN: raw.proxycheck.vpn === true || pt.includes("vpn"),
+            Tor: raw.proxycheck.tor === true,
+            机房: raw.proxycheck.hosting === true || pt.includes("hosting") || pt.includes("datacenter"),
+            滥用: anyTrue([raw.proxycheck.compromised, raw.proxycheck.scraper]),
         });
     }
 
@@ -1592,19 +1793,32 @@ function buildEgress(observations, primaryIp, ipv6, cfTrace) {
                 ip: o.ip,
                 primary: o.ip === primaryIp,
                 sources: [],
+                channels: [],
                 country: loc.countryCode,
                 asn: loc.asn,
                 org: loc.org,
             };
         }
         map[o.ip].sources.push(o.detail ? `${o.source} (${o.detail})` : o.source);
+        if (o.channel && map[o.ip].channels.indexOf(o.channel) === -1) {
+            map[o.ip].channels.push(o.channel);
+        }
     });
     const groups = Object.keys(map).map((k) => map[k]).sort((a, b) => Number(b.primary) - Number(a.primary));
+    const nonCfGroup = groups.find((g) => !g.primary && g.channels.indexOf("non_cf") !== -1) || groups.find((g) => !g.primary) || null;
+    const nonCfAnycast = nonCfGroup && nonCfGroup.asn ? (ANYCAST_CDN_ASNS[nonCfGroup.asn] || "") : "";
+    const primaryHasCf = !!(groups[0] && groups[0].channels.indexOf("cf") !== -1);
+    const isCfWorkerDualEgress = !!(groups.length > 1 && primaryHasCf && nonCfGroup && (nonCfAnycast === "Cloudflare" || /^104\.28\./.test(nonCfGroup.ip)));
     return {
         primaryIp,
         ipv6,
         dualStack: !!ipv6,
         splitDetected: groups.length > 1,
+        nonCfIp: nonCfGroup ? nonCfGroup.ip : "",
+        nonCfCountry: nonCfGroup ? nonCfGroup.country : "",
+        nonCfAsn: nonCfGroup ? nonCfGroup.asn : "",
+        nonCfAnycast,
+        isCfWorkerDualEgress,
         groups,
         cfEdge: cfTrace ? { loc: cfTrace.loc, colo: cfTrace.colo, warp: cfTrace.warp } : null,
     };
@@ -1670,54 +1884,107 @@ function weightedMedian(items) {
     return sorted[sorted.length - 1].score;
 }
 
-function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit) {
-    // 维度 1：IP 性质与原生归属（最稳定维度，同段/同 ASN 高度一致）
+function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress, audit, raw) {
+    const ippureEntry = scores.find((s) => s.name === "IPPure" && s.available && s.weight > 0 && s.score !== null);
+    const ippureScore = ippureEntry ? ippureEntry.score : null;
+    const ippureLevel = ippureEntry && ippureEntry.level ? ippureEntry.level.label : "";
+    const ippureSame = raw && raw.ippure && !raw.ippure._egressMismatch ? raw.ippure : null;
+
     const isNative = identity.nativeStatus === "native";
     const natureRiskMap = {
-        residential: isNative ? 8 : 15,
+        residential: isNative ? 8 : 16,
         mobile: 14,
-        business: isNative ? 22 : 28,
-        dual_isp: 34,
-        datacenter: isNative ? 38 : 46,
-        cdn: 64,
-        unknown: 36,
+        business: isNative ? 24 : 32,
+        dual_isp: 38,
+        datacenter: isNative ? 36 : 48,
+        cdn: 60,
+        unknown: 45,
     };
-    const natureRisk = natureRiskMap[types.verdict.kind] !== undefined ? natureRiskMap[types.verdict.kind] : 36;
+    const natureRisk = natureRiskMap[types.verdict.kind] !== undefined ? natureRiskMap[types.verdict.kind] : 45;
 
-    // 维度 2：多库风险评分共识（均值 + 中位数混合，并用性质先验平滑，防单库超时或极值拉偏）
-    const weighted = scores.filter((s) => s.available && s.weight > 0 && s.score !== null);
-    let vendorRisk = natureRisk;
-    if (weighted.length > 0) {
-        const coveredW = weighted.reduce((acc, s) => acc + s.weight, 0);
-        const wMean = weighted.reduce((acc, s) => acc + s.score * s.weight, 0) / coveredW;
-        const wMed = weightedMedian(weighted);
-        const vendorCore = 0.50 * wMean + 0.50 * wMed;
-        const priorW = Math.max(0.18, (1 - Math.min(1, coveredW)) * 0.55);
-        vendorRisk = (vendorCore * coveredW + natureRisk * priorW) / (coveredW + priorW);
-    }
+    const weightedAll = scores.filter((s) => s.available && s.weight > 0 && s.score !== null);
+    const otherScores = scores
+        .filter((s) => s.name !== "IPPure" && s.available && s.weight > 0 && s.score !== null)
+        .map((s) => {
+            let effWeight = s.weight;
+            if (s.name === "Scamalytics") {
+                const scamHighFlag = !!(raw && raw.scamalytics && (
+                    raw.scamalytics.isBlacklisted
+                    || (raw.scamalytics.flags && (
+                        raw.scamalytics.flags.vpn
+                        || raw.scamalytics.flags.residentialProxy
+                        || raw.scamalytics.flags.tor
+                        || raw.scamalytics.flags.firehol
+                    ))
+                ));
+                const peerElevated = (ippureScore !== null && ippureScore >= 40)
+                    || scores.some((o) => o.name !== "Scamalytics" && o.available && o.weight > 0 && o.score >= 33);
+                if (s.score >= 25 || scamHighFlag) effWeight = 0.15;
+                else if (peerElevated && s.score < 25) effWeight = 0.05;
+                else effWeight = 0.10;
+            }
+            return Object.assign({}, s, { effWeight });
+        });
 
-    // 维度 3：去重风险特征（合并重叠维度，不重复扣分，不设陡峭阶跃阈值）
     const catMap = {};
     (factors.categories || []).forEach((c) => { catMap[c.key] = c; });
-    let factorRisk = 0;
     const vp = catMap.vpn_proxy;
+    const ab = catMap.abuse_rep;
+    const tor = catMap.tor;
+    const resProxyHit = !!(
+        (raw && raw.ip2location && raw.ip2location.proxy && raw.ip2location.proxy.is_residential_proxy)
+        || (raw && raw.scamalytics && raw.scamalytics.flags && raw.scamalytics.flags.residentialProxy)
+    );
+
+    // Core reputation risk: IPPure-anchored calibration (matches ippure.com while guarding against single-DB blind spots)
+    let coreRisk = natureRisk;
+    let vendorRisk = natureRisk;
+    if (ippureScore !== null) {
+        if (otherScores.length > 0) {
+            const wSum = otherScores.reduce((acc, s) => acc + s.effWeight, 0);
+            const otherMean = otherScores.reduce((acc, s) => acc + s.score * s.effWeight, 0) / wSum;
+            const otherMax = Math.max(...otherScores.map((s) => s.score));
+            const otherShare = otherScores.length >= 2 ? 0.26 : 0.16;
+            const blended = ippureScore * (1 - otherShare) + otherMean * otherShare;
+            // Downward clamp: lagging secondary DBs cannot drag score more than 3 pts below IPPure
+            let adjusted = Math.max(ippureScore - 3, blended);
+            // Upward guard: if independent DB detects severe proxy/VPN threat missed by IPPure, lift proportionally
+            if (ippureScore < 35 && otherMax >= 75 && ((vp && vp.hit >= 1) || resProxyHit || (ab && ab.hit >= 1))) {
+                adjusted = Math.max(adjusted, ippureScore * 0.55 + otherMax * 0.45);
+            }
+            coreRisk = adjusted;
+            vendorRisk = adjusted;
+        } else {
+            coreRisk = ippureScore;
+            vendorRisk = ippureScore;
+        }
+    } else if (otherScores.length > 0) {
+        // Fallback when IPPure is unreachable: pure multi-vendor with tail-risk guard (no nature prior dilution)
+        const wItems = otherScores.map((s) => ({ score: s.score, weight: s.effWeight }));
+        const wSum = wItems.reduce((acc, s) => acc + s.weight, 0);
+        const wMean = wItems.reduce((acc, s) => acc + s.score * s.weight, 0) / wSum;
+        const wMed = weightedMedian(wItems);
+        const maxSc = Math.max(...wItems.map((s) => s.score));
+        vendorRisk = 0.45 * wMean + 0.35 * wMed + 0.20 * maxSc;
+        coreRisk = otherScores.length >= 2
+            ? vendorRisk * 0.85 + natureRisk * 0.15
+            : vendorRisk * 0.70 + natureRisk * 0.30;
+    } else {
+        coreRisk = Math.max(45, natureRisk);
+        vendorRisk = coreRisk;
+    }
+
+    let factorRisk = 0;
     if (vp && vp.status === "confirmed") factorRisk += 38;
     else if (vp && vp.status === "suspected") factorRisk += 18;
-
-    const dc = catMap.datacenter;
-    if (dc && dc.status === "confirmed") factorRisk += 10;
-    else if (dc && dc.status === "suspected") factorRisk += 5;
-
-    const ab = catMap.abuse_rep;
-    if (ab && ab.status === "confirmed") factorRisk += 24;
+    if (resProxyHit) factorRisk += 22;
+    if (ab && ab.status === "confirmed") factorRisk += 28;
     else if (ab && ab.status === "suspected") factorRisk += 14;
-
-    const tor = catMap.tor;
-    if (tor && tor.status === "confirmed") factorRisk += 50;
-    else if (tor && tor.status === "suspected") factorRisk += 24;
+    if (tor && tor.status === "confirmed") factorRisk += 55;
+    else if (tor && tor.status === "suspected") factorRisk += 25;
     factorRisk = Math.min(100, factorRisk);
 
-    // 维度 4：实时黑名单（未检测不视为洁净，按有界权重计入，单库波动不至于评分雪崩）
+    // DNSBL & hard threat escalators: ADDITIVE ONLY (clean DNSBL adds 0 and never discounts proxy risk!)
     let dnsblRisk = null;
     if (dnsbl.checkedCount > 0) {
         if (dnsbl.listedCount === 0) dnsblRisk = 0;
@@ -1726,93 +1993,143 @@ function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress,
         else dnsblRisk = 100;
     }
 
-    const parts = [
-        { value: natureRisk, weight: 0.35 },
-        { value: vendorRisk, weight: 0.30 },
-        { value: factorRisk, weight: 0.20 },
-    ];
-    if (dnsblRisk !== null) {
-        parts.push({ value: dnsblRisk, weight: 0.15 });
-    }
-    const wTotal = parts.reduce((acc, p) => acc + p.weight, 0);
-    let rawRisk = parts.reduce((acc, p) => acc + p.value * p.weight, 0) / wTotal;
-    if (egress.splitDetected) rawRisk += 4;
+    let escalation = 0;
+    const dnsblScale = ippureScore !== null && ippureScore >= 40 ? 0.75 : 1.0;
+    if (dnsbl.listedCount === 1) escalation += Math.round(8 * dnsblScale);
+    else if (dnsbl.listedCount === 2) escalation += Math.round(16 * dnsblScale);
+    else if (dnsbl.listedCount >= 3) escalation += 24;
 
-    const riskScore = Math.max(0, Math.min(100, Math.round(rawRisk)));
+    // StopForumSpam is already counted inside abuse_rep (no double-counting)
+    const damp = ippureScore !== null ? (ippureScore >= 50 ? 0.25 : ippureScore >= 40 ? 0.40 : 1.0) : 0.70;
+    if (tor && tor.status === "confirmed") {
+        coreRisk = Math.max(coreRisk, 75);
+        escalation += 15;
+    } else if (tor && tor.status === "suspected") {
+        escalation += Math.round(12 * damp);
+    }
+    if (resProxyHit && (ippureScore === null || ippureScore < 50)) {
+        escalation += Math.round(14 * damp);
+    }
+    if (ab && ab.status === "confirmed") {
+        escalation += Math.round(12 * damp);
+    } else if (ab && ab.status === "suspected") {
+        escalation += Math.round(6 * damp);
+    }
+    if (vp && vp.status === "confirmed" && (ippureScore === null || ippureScore < 40)) {
+        escalation += Math.round(10 * damp);
+    } else if (vp && vp.status === "suspected" && ippureScore === null) {
+        escalation += 5;
+    }
+    // When IPPure already scored >= 40 and no Tor / >= 3 DNSBL hits, cap secondary escalation to avoid overshooting ippure.com
+    if (ippureScore !== null && ippureScore >= 40 && (!tor || tor.hit === 0) && dnsbl.listedCount < 3) {
+        escalation = Math.min(14, escalation);
+    }
+
+    const riskScore = Math.max(0, Math.min(100, Math.round(coreRisk + escalation)));
     const purityScore = Math.max(0, Math.min(100, 100 - riskScore));
 
+    // Aligned to ippure.com official 6-tier scale: [0,15,25,40,50,70,100]
     let grade = "B";
-    let level = "常规可用";
+    let level = "中性可用";
     let color = "#FF9F0A";
-    if (riskScore <= 15) { grade = "S"; level = "极纯净"; color = "#30D158"; }
-    else if (riskScore <= 28) { grade = "A"; level = "优质可用"; color = "#32D74B"; }
-    else if (riskScore <= 42) { grade = "B"; level = "常规可用"; color = "#FF9F0A"; }
-    else if (riskScore <= 68) { grade = "C"; level = "风险偏高"; color = "#FF6961"; }
-    else { grade = "D"; level = "高危受限"; color = "#FF453A"; }
+    if (riskScore <= 15) {
+        if (dnsbl.listedCount === 0 && (!tor || tor.hit === 0) && !resProxyHit) {
+            grade = "S"; level = "极度纯净"; color = "#30D158";
+        } else {
+            grade = "A"; level = "纯净"; color = "#32D74B";
+        }
+    } else if (riskScore <= 25) {
+        grade = "A"; level = "纯净"; color = "#32D74B";
+    } else if (riskScore <= 40) {
+        grade = "B"; level = "中性可用"; color = "#FF9F0A";
+    } else if (riskScore <= 50) {
+        grade = "C"; level = "轻度风险"; color = "#FF9F0A";
+    } else if (riskScore <= 70) {
+        grade = "C"; level = "中度风险"; color = "#FF6961";
+    } else {
+        grade = "D"; level = "极度风险"; color = "#FF453A";
+    }
 
-    const okCount = audit ? audit.okCount : weighted.length + factors.sources.length;
-    const confidence = weighted.length >= 4 && okCount >= 9
+    const okCount = audit ? audit.okCount : weightedAll.length + factors.sources.length;
+    const confidence = ippureScore !== null && weightedAll.length >= 3 && okCount >= 8
         ? { level: "high", label: "高" }
-        : weighted.length >= 2 && okCount >= 6
+        : (ippureScore !== null && okCount >= 5) || (weightedAll.length >= 2 && okCount >= 6)
             ? { level: "medium", label: "中" }
             : { level: "low", label: "低" };
 
     const cc = identity.countryCode;
     const aiCountryOk = cc && !AI_RESTRICTED_COUNTRIES.has(cc);
+    const isResOrMob = types.verdict.kind === "residential" || types.verdict.kind === "mobile";
     const scenarios = [
         {
             name: "Claude / 严风控 AI",
             status: !aiCountryOk
                 ? "no"
-                : (types.verdict.kind === "residential" || types.verdict.kind === "mobile") && riskScore <= 28
+                : isResOrMob && riskScore <= 25 && !resProxyHit
                     ? "yes"
-                    : types.verdict.kind === "cdn" || riskScore > 42
+                    : types.verdict.kind === "cdn" || riskScore > 40 || resProxyHit
                         ? "no"
                         : "warn",
             reason: !aiCountryOk
                 ? `地区 ${cc || "未知"} 不支持`
-                : types.verdict.kind === "cdn"
-                    ? "共享出口易被拒"
-                    : riskScore <= 28 && (types.verdict.kind === "residential" || types.verdict.kind === "mobile")
-                        ? "家宽低风控，推荐使用"
-                        : riskScore <= 42
-                            ? "机房/商宽可用，建议备家宽"
-                            : "风险偏高，易触发风控",
+                : resProxyHit
+                    ? "已被标记为住宅代理，易被拦截"
+                    : types.verdict.kind === "cdn"
+                        ? "共享出口易被拒"
+                        : isResOrMob && riskScore <= 25
+                            ? (egress.isCfWorkerDualEgress ? "CF/AI 走纯净家宽出口，推荐使用" : "家宽低风控，推荐使用")
+                            : riskScore <= 40
+                                ? "机房/商宽可用，建议备家宽"
+                                : "风险偏高，易触发风控",
         },
         {
             name: "Google / CF 过盾",
-            status: dnsbl.listedCount >= 2 || riskScore >= 69
+            status: dnsbl.listedCount >= 2 || riskScore >= 71
                 ? "no"
-                : dnsbl.listedCount === 1 || types.verdict.kind === "cdn" || riskScore > 30
+                : dnsbl.listedCount === 1 || types.verdict.kind === "cdn" || egress.isCfWorkerDualEgress || riskScore > 30
                     ? "warn"
                     : "yes",
-            reason: dnsbl.listedCount >= 2 || riskScore >= 69
+            reason: dnsbl.listedCount >= 2 || riskScore >= 71
                 ? "污点较重，频繁弹验证"
-                : dnsbl.listedCount === 1
-                    ? "偶发黑名单，可能弹验证"
-                    : riskScore <= 30 && types.verdict.kind !== "cdn"
-                        ? "黑名单洁净，过盾顺畅"
-                        : "偶发人机验证",
+                : egress.isCfWorkerDualEgress
+                    ? "CF 走主出口，Google 等非 CF 走 CF 边缘"
+                    : dnsbl.listedCount === 1
+                        ? "偶发黑名单，可能弹验证"
+                        : riskScore <= 30 && types.verdict.kind !== "cdn"
+                            ? "黑名单洁净，过盾顺畅"
+                            : "偶发人机验证",
         },
         {
             name: "流媒体 / 社媒",
-            status: identity.nativeStatus === "native" && riskScore <= 35 ? "yes" : "warn",
-            reason: identity.nativeStatus === "native" && riskScore <= 35
-                ? "原生 IP，解锁潜力高"
-                : identity.nativeStatus === "broadcast"
-                    ? "广播 IP，需结合实测"
-                    : "需结合流媒体实测",
+            status: identity.nativeStatus === "native" && riskScore <= 35 && !egress.isCfWorkerDualEgress ? "yes" : "warn",
+            reason: egress.isCfWorkerDualEgress
+                ? "非 CF 流媒体走常规出口，看实测"
+                : identity.nativeStatus === "native" && riskScore <= 35
+                    ? "原生 IP，解锁潜力高"
+                    : identity.nativeStatus === "broadcast"
+                        ? "广播 IP，需结合实测"
+                        : "需结合流媒体实测",
         },
         {
             name: "GitHub / 日常浏览",
-            status: riskScore < 69 ? "yes" : "warn",
-            reason: riskScore < 69 ? "完全可用" : "污点较重，偶发限流",
+            status: riskScore < 71 ? "yes" : "warn",
+            reason: riskScore < 71 ? "完全可用" : "污点较重，偶发限流",
         },
     ];
+
+    const egressWarning = egress.isCfWorkerDualEgress
+        ? `双出口分流：IPPure/CF 站点走主出口，非 CF 常规站点走 ${egress.nonCfIp}（Cloudflare 边缘）`
+        : egress.splitDetected
+            ? `检测到多出口分流：主出口（IPPure）与常规出口（${egress.nonCfIp || "另一落地"}）不同`
+            : "";
 
     return {
         purityScore,
         riskScore,
+        ippureScore,
+        ippureLevel,
+        ippureResidential: ippureSame ? ippureSame.isResidential === true : null,
+        ippureBroadcast: ippureSame ? ippureSame.isBroadcast === true : null,
         grade,
         level,
         color,
@@ -1822,26 +2139,26 @@ function computeForensicVerdict(identity, types, scores, factors, dnsbl, egress,
             vendorRisk: Math.round(vendorRisk),
             factorRisk: Math.round(factorRisk),
             dnsblRisk,
+            escalation: Math.round(escalation),
         },
-        numericEngines: weighted.length,
+        numericEngines: weightedAll.length,
         factorEngines: factors.sources.length,
         scenarios,
-        egressWarning: egress.splitDetected ? "多出口动态轮换（不同请求可能分配同段不同出口 IP）" : "",
+        egressWarning,
     };
 }
 
 function buildAudit(raw, telemetry, phase1Ms, totalMs) {
     const checks = [
-        ["Cloudflare Trace", !!raw.cfTrace],
         ["IPPure", !!raw.ippure],
+        ["Cloudflare Trace", !!raw.cfTrace],
         ["IPinfo", !!raw.ipinfo],
-        ["ipquery", !!raw.ipquery],
-        ["proxycheck", !!raw.proxycheck],
-        ["ip-api", !!raw.ipapi],
-        ["ip968", !!raw.ip968],
         ["IP2Location", !!raw.ip2location],
+        ["proxycheck v3", !!raw.proxycheck],
         ["Scamalytics", !!raw.scamalytics],
-        ["RDAP RIR", !!raw.rdap],
+        ["ip-api", !!raw.ipapi],
+        ["ipwho.is", !!raw.ipwhois],
+        ["RDAP / RIR", !!raw.rdap],
         ["DoH PTR", raw.ptr !== null],
         ["DNSBL (4区)", Array.isArray(raw.dnsbl) && raw.dnsbl.some((z) => z.checked)],
         ["StopForumSpam", !!raw.sfs],
@@ -1921,15 +2238,18 @@ function parseScamalyticsHtml(html, expectedIp) {
         risk,
         isBlacklisted,
         countryCode: cleanCountry(rowMap["country code"]),
+        proxyProvider: cleanStr(rowMap["last proxy provider"]),
         flags: {
-            datacenter: yn(rowMap["datacenter"]),
+            datacenter: yn(rowMap["server"] || rowMap["datacenter"]),
             vpn: yn(rowMap["anonymizing vpn"] || rowMap["vpn"]),
             tor: yn(rowMap["tor exit node"]),
             publicProxy: yn(rowMap["public proxy"]),
             webProxy: yn(rowMap["web proxy"]),
+            residentialProxy: yn(rowMap["residential proxy"]),
             robot: yn(rowMap["search engine robot"]),
             appleRelay: yn(rowMap["apple icloud private relay"]),
             firehol: yn(rowMap["firehol"]),
+            ip2proxyLite: yn(rowMap["ip2proxylite"]),
         },
     };
 }
@@ -2046,9 +2366,12 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
             `<div class="ipq-sc"><span class="ipq-dot ipq-dot-${s.status}"></span><span class="ipq-sc-n">${esc(s.name)}</span><span class="ipq-sc-r">${esc(s.reason)}</span></div>`
         ).join("");
 
+        const ippureKpiSub = v.ippureScore !== null && v.ippureScore !== undefined
+            ? `${v.level} · IPPure 官方 ${v.ippureScore} 分 (${v.ippureLevel || ""}) · 可信度${v.confidence.label}`
+            : `${v.level} · IPPure 未返回 · 可信度${v.confidence.label}`;
         const html = [
             `<div class="ipq-kpi-grid">`,
-            `<div class="ipq-kpi"><div class="ipq-kpi-l">综合风险评级</div><div class="ipq-kpi-v" style="color:${v.color}">${v.grade} 级 · ${v.riskScore}<span class="ipq-unit"> 分</span></div><div class="ipq-kpi-s">${esc(v.level)} · 数据可信度${esc(v.confidence.label)}</div></div>`,
+            `<div class="ipq-kpi"><div class="ipq-kpi-l">综合风险评级</div><div class="ipq-kpi-v" style="color:${v.color}">${v.grade} 级 · ${v.riskScore}<span class="ipq-unit"> 分</span></div><div class="ipq-kpi-s">${esc(ippureKpiSub)}</div></div>`,
             `<div class="ipq-kpi"><div class="ipq-kpi-l">真实属性</div><div class="ipq-kpi-v ipq-v-sm">${esc(report.nature.label)}</div><div class="ipq-kpi-s">${esc(id.nativeLabel)}</div></div>`,
             `<div class="ipq-kpi"><div class="ipq-kpi-l">落地定位</div><div class="ipq-kpi-v ipq-v-sm">${esc(id.locationLabel)}</div><div class="ipq-kpi-s">${esc(divNote)}</div></div>`,
             `</div>`,
@@ -2069,7 +2392,7 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
 
         const text = [
             `【基础身份与共识】${ipShow} (${id.locationLabel})`,
-            `综合评级: ${v.grade} 级 · ${v.level} (综合风险 ${v.riskScore} 分 · 可信度${v.confidence.label}) | 性质: ${report.nature.label} | ${id.nativeLabel}`,
+            `综合评级: ${v.grade} 级 · ${v.level} (综合风险 ${v.riskScore} 分${v.ippureScore !== null && v.ippureScore !== undefined ? ` · IPPure 官方 ${v.ippureScore} 分` : ""} · 可信度${v.confidence.label}) | 性质: ${report.nature.label} | ${id.nativeLabel}`,
             report.entrance ? `入口链路: ${formatEntranceSummary(report.entrance, maskIP)}` : "",
             `ASN: ${id.asn} ${id.org} | 路由: ${id.route}`,
             `定位共识: ${divNote} | RIR 注册地: ${id.registeredCode || "未知"}`,
@@ -2104,9 +2427,9 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
             return `<div class="ipq-score-row"><div class="ipq-score-top"><span class="ipq-score-n">${esc(s.name)}</span><span class="ipq-badge ipq-b-${cls}">${esc(s.level.label)} · ${esc(s.detail)}</span></div><div class="ipq-bar"><div class="ipq-bar-f ipq-f-${cls}" style="width:${pct}%"></div></div></div>`;
         }).join("");
         const html = [
-            `<div class="ipq-banner"><strong>综合风险：${v.riskScore} 分</strong>（${v.grade} 级 · ${esc(v.level)} · 数据可信度${esc(v.confidence.label)}）</div>`,
+            `<div class="ipq-banner"><strong>综合风险：${v.riskScore} 分</strong>（${v.grade} 级 · ${esc(v.level)}${v.ippureScore !== null && v.ippureScore !== undefined ? ` · IPPure 官方 ${v.ippureScore} 分` : ""} · 数据可信度${esc(v.confidence.label)}）</div>`,
             `<div class="ipq-score-list">${rows}</div>`,
-            `<div class="ipq-note">${esc(cacheTag)} · 综合 IP 性质、多库评分、风险特征与实时黑名单统一计算。</div>`,
+            `<div class="ipq-note">${esc(cacheTag)} · 以 IPPure 实测系数为基准，结合独立多库交叉验证与硬威胁累加计算（洁净 DNSBL 不稀释风险）。</div>`,
         ].join("");
         const text = [
             `【多库风控评分】${v.grade} 级 · ${v.level} · 综合风险 ${v.riskScore} 分 (数据可信度${v.confidence.label})`,
@@ -2182,10 +2505,13 @@ function renderWebModule(report, mod, maskIP, cacheHit) {
         const e = report.egress;
         const rows = e.groups.map((g) => {
             const addr = maskIP ? maskIPAddress(g.ip) : g.ip;
-            return `<div class="ipq-fcard"><div class="ipq-fcard-h"><span>${esc(addr)}${g.primary ? ' <span class="ipq-badge ipq-b-ok">主出口</span>' : ' <span class="ipq-badge ipq-b-warn">分流出口</span>'}</span><span>${g.country ? `${flagEmoji(g.country)} ${esc(g.country)}` : ""} ${esc(g.asn)}</span></div><div class="ipq-fcard-b">${esc(g.sources.join(" · "))}</div></div>`;
+            const badge = g.primary
+                ? (e.splitDetected ? ' <span class="ipq-badge ipq-b-ok">主出口 · IPPure/CF</span>' : ' <span class="ipq-badge ipq-b-ok">主出口</span>')
+                : ' <span class="ipq-badge ipq-b-warn">常规非 CF 出口</span>';
+            return `<div class="ipq-fcard"><div class="ipq-fcard-h"><span>${esc(addr)}${badge}</span><span>${g.country ? `${flagEmoji(g.country)} ${esc(g.country)}` : ""} ${esc(g.asn)}</span></div><div class="ipq-fcard-b">${esc(g.sources.join(" · "))}</div></div>`;
         }).join("");
         const html = [
-            `<div class="ipq-banner">${e.splitDetected ? '<strong class="ipq-txt-warn">检测到多出口分流</strong>：不同目标域名经过了不同落地 IP。' : '<strong class="ipq-txt-ok">出口一致</strong>：各探针落地 IP 完全一致。'}</div>`,
+            `<div class="ipq-banner">${e.isCfWorkerDualEgress ? '<strong class="ipq-txt-warn">双出口分流（Workers / ProxyIP 模式）</strong>：IPPure 与 CF 站点走主出口，非 CF 常规站点走 Cloudflare 边缘出口。' : e.splitDetected ? '<strong class="ipq-txt-warn">检测到多出口分流</strong>：不同目标域名经过了不同落地 IP。' : '<strong class="ipq-txt-ok">出口一致</strong>：各探针落地 IP 完全一致。'}</div>`,
             `<div class="ipq-fgrid">${rows}</div>`,
             `<div class="ipq-kv-list">`,
             report.entrance ? kvRow("入口节点", formatEntranceSummary(report.entrance, maskIP)) : "",
@@ -2350,6 +2676,21 @@ function renderNativeHtml(report, quickMode, cacheMeta) {
         ? `本地缓存 (${formatCacheTime(savedAt)})`
         : `实测 ${secSec}s · 已存缓存`;
 
+    const splitEgressRow = (() => {
+        if (!report.egress || !report.egress.splitDetected) return "";
+        const nonCf = report.egress.nonCfIp || "";
+        const nonCfTag = report.egress.isCfWorkerDualEgress
+            ? `常规非 CF 走 ${nonCf} · Cloudflare 边缘`
+            : nonCf
+                ? `常规非 CF 走 ${nonCf}${report.egress.nonCfCountry ? ` (${report.egress.nonCfCountry})` : ""}`
+                : "不同站点可能分配不同出口";
+        return kv("分流", `<span style="color:#FF9F0A">${report.egress.isCfWorkerDualEgress ? "双出口（IPPure 走主出口）" : "多出口分流"}</span>`)
+            + `<div class="r-sub">${esc(nonCfTag)}</div>`;
+    })();
+    const ippureSubLine = v.ippureScore !== null && v.ippureScore !== undefined
+        ? `<div class="r-sub">IPPure 官方系数 ${v.ippureScore} 分 · ${esc(v.ippureLevel || "")}</div>`
+        : `<div class="r-sub">IPPure 本次未返回，按独立多库综合评估</div>`;
+
     const bodySections = isRiskOnly
         ? [
             `<div class="r-sec">▮ 多库风控评分</div>${scoreRows || '<div class="r-muted">暂无可用评分</div>'}`,
@@ -2365,7 +2706,7 @@ function renderNativeHtml(report, quickMode, cacheMeta) {
                 + kv("归属", esc(shortNative(id.nativeLabel)))
                 + entranceRows
                 + (report.ipv6 ? kv("IPv6", esc(truncate(report.ipv6, 26))) : "")
-                + (report.egress.splitDetected ? kv("出口", `<span style="color:#FF9F0A">多出口动态轮换</span>`) : ""),
+                + splitEgressRow,
             `<div class="r-sec">▮ 风险判断</div>`
                 + overviewCatRows
                 + dnsblOverviewRow
@@ -2393,6 +2734,7 @@ function renderNativeHtml(report, quickMode, cacheMeta) {
         `<div class="r-node">节点 · ${esc(truncate(report.node, 32))}</div>`,
         `<div class="r-ip">${esc(report.ip)}</div>`,
         `<div class="r-grade" style="color:${v.color}">● ${v.grade} 级 · ${esc(v.level)} · 综合风险 ${v.riskScore} 分</div>`,
+        ippureSubLine,
         `<div class="r-loc">${esc(locLine)}</div>`,
         asnLine ? `<div class="r-asn">${esc(asnLine)}</div>` : "",
         bodySections.join(""),
