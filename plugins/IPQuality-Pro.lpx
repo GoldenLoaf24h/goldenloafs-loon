@@ -36,8 +36,8 @@ request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/regions(?:\?.*)?$/
 
 request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/speed(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-speed.js?v=10") with tag="节点检测接口 · 443 测速", timeout=15
 
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/bgp(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=9", "bgp") with tag="节点检测接口 · BGP / PeeringDB", timeout=15
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/stability(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=9", "stability") with tag="节点检测接口 · HTTPS 抖动", timeout=12
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/ping(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=9", "ping") with tag="节点检测接口 · 三网 Ping", timeout=18
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/inbound(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=9", "inbound") with tag="节点检测接口 · 三网路由", timeout=18
-request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/mtr(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=9", "mtr") with tag="节点检测接口 · 三网 MTR", timeout=18
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/bgp(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=10", "bgp") with tag="节点检测接口 · BGP / PeeringDB", timeout=15
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/stability(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=10", "stability") with tag="节点检测接口 · HTTPS 抖动", timeout=12
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/ping(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=10", "ping") with tag="节点检测接口 · 三网 Ping", timeout=20
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/inbound(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=10", "inbound") with tag="节点检测接口 · 三网路由", timeout=20
+request if ${url} ~= /^http:\/\/myloon\.test\/ipquality\/api\/mtr(?:\?.*)?$/i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/ipq-net.js?v=10", "mtr") with tag="节点检测接口 · 三网 MTR", timeout=20
