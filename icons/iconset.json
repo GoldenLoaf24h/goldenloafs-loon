@@ -24,6 +24,10 @@
     {
       "name": "节点检测.png",
       "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/ipquality-pro.png?v=2"
+    },
+    {
+      "name": "代码.png",
+      "url": "https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/code.png"
     }
   ],
   "description": "GoldenLoaf 的 Loon 自定义策略组图标集"

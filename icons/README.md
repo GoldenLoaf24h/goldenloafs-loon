@@ -37,6 +37,18 @@ img-url = https://cdn.jsdelivr.net/gh/GoldenLoaf24h/goldenloafs-loon@main/icons/
 
 `local-loopback.png`、`dns-guard.png`、`bank-direct.png` 和 `ipquality-pro.png` 均为 144×144 RGBA PNG，已绑定到对应插件。
 
+## 代码
+
+![代码](code.png)
+
+`code.png` 为 144×144 RGBA PNG，四角透明，可在 Loon 插件中引用：
+
+```text
+#!icon = https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/icons/code.png
+```
+
+## 导入图标集
+
 如果要把整个目录作为 Loon 图标集合导入，请使用 JSON 索引：
 
 ```text
