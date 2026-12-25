@@ -1,5 +1,6 @@
 // On-demand GitHub download mirror selection for Loon.
 const PROBE_KEY_PREFIX = "goldenloaf.github_mirror.probe.";
+const CACHE_TTL_MS = 5 * 60 * 1000;
 const DIRECT_DOMAINS = [
   "gh-proxy.org", "gh-proxy.com", "ghfile.geekertao.top", "ghproxy.net", "ghfast.top",
 ];
@@ -140,8 +141,14 @@ async function onRequest(request, args) {
   const timeout = Math.min(4000, Math.max(1000, Number(args.timeout) || 2500));
   const key = PROBE_KEY_PREFIX + kind;
   const previous = readProbe(key);
-  if (previous && previous.pool === pool && previous.pending && previous.until > Date.now()) {
-    // Share an active round only. A later independent request always starts a new round.
+  const now = Date.now();
+  const cachedMirror = previous && !previous.pending && previous.pool === pool && previous.result
+    && previous.result.expiresAt > now ? mirrorPrefix(previous.result.mirror) : "";
+  if (cachedMirror) {
+    return finish(cachedMirror, url);
+  }
+  if (previous && previous.pool === pool && previous.pending && previous.until > now) {
+    // Share an active probe round among concurrent requests of the same kind.
     let current = previous;
     while (current && current.id === previous.id && current.pending && previous.until > Date.now()) {
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -158,7 +165,11 @@ async function onRequest(request, args) {
   const mirror = best ? best.mirror : "";
   const current = readProbe(key);
   if (current && current.id === id) {
-    writeProbe(key, { ...current, pending: false, result: { id, mirror } });
+    writeProbe(key, {
+      ...current,
+      pending: false,
+      result: { id, mirror, expiresAt: mirror ? Date.now() + CACHE_TTL_MS : 0 },
+    });
   }
   if (best) console.log("[GitHub-Mirror] " + kind + " → " + directOrigin(mirror) + " (" + best.ms + " ms)");
   return finish(mirror, url);

@@ -16,16 +16,16 @@
 | [DomesticAI.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/DomesticAI.list) | `DIRECT` |
 | [AI.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/AI.list) | `AI` |
 | [Media.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Media.list) | `海外流媒体` |
-| [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `时延优选` |
+| [Social.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Social.list) | `日常优选` |
 | [Direct-Extra.list](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/rules/Direct-Extra.list) | `DIRECT` |
 
 GitHub、Telegram 的补充订阅可与同组主规则集一起使用。
 
 YouTube 与 Google 的顺序是 `YouTube-Extra → Google-Extra → LoonKit YouTube → 通用 Google`。YouTube 专用主机先匹配，`gvt1.com`、`gvt2.com` 等共享 CDN 交给 Google。
 
-`ChatGPT.list` 可独立订阅，覆盖 ChatGPT、OpenAI 服务及登录、静态资源、附件和验证相关域名。在 Loon 中用它替换原来的 ChatGPT 补充订阅，策略选择 `ChatGPT`。已移除全局性的 `challenges.cloudflare.com` 与 `static.cloudflareinsights.com`，避免把其他站点的 Cloudflare 人机验证劫持到 `ChatGPT` 策略组导致出口 IP 不一致或触发高风险中继慢速校验。
+`ChatGPT.list` 可独立订阅，覆盖 ChatGPT、OpenAI 专有服务及登录、静态资源、附件和验证相关域名。在 Loon 中用它替换原来的 ChatGPT 补充订阅，策略选择 `ChatGPT`。已移除全局性的 `challenges.cloudflare.com`、`static.cloudflareinsights.com` 及过宽的跨站共享域名（`auth0.com`、WorkOS、`identrust.com`、Statsig、`featuregates.org`、Intercom、SendGrid、`js.stripe.com`、Datadog），避免把其他站点的登录、支付、客服或人机验证流量劫持到 `ChatGPT` 策略组。
 
-AI 专用规则先匹配，国内 AI 直连在通用海外 AI 之前。`Gemini.list` 同时覆盖 AI Studio、NotebookLM 和 Antigravity。`AI.list` 处理 Cursor、Copilot、Perplexity、Grok、OpenRouter、Midjourney 等其他海外服务。新增列表采用域名匹配，并排除共享云平台整段及通用 IP 段。Claude 继续订阅 VPSDance 的独立规则。
+AI 专用规则先匹配，国内 AI 直连在通用海外 AI 之前。`Gemini.list` 同时覆盖 AI Studio、NotebookLM 和 Antigravity。`AI.list` 处理 Cursor、Copilot、Perplexity、Grok、OpenRouter、Midjourney、TypeSafe（仅主站、`www`、`console`、`api`，不放行遥测子域 `r.typesafe.ai`）、Arena（`arena.ai`/`www`/`api`）及 LMSYS（`lmsys.org`/`chat.lmsys.org`）等其他海外服务。新增列表采用域名匹配，并排除共享云平台整段及通用 IP 段。Claude 继续订阅 VPSDance 的独立规则。
 
 整理参考 [VPSDance 原始规则](https://github.com/VPSDance/ai-proxy-rules/tree/a4b6c678e48da9ba10183ebd02129b0a5bee8ca6/rules/loon) 与现有 LoonKit 条目。相关许可见 [VPSDance-LICENSE.txt](VPSDance-LICENSE.txt)。
 

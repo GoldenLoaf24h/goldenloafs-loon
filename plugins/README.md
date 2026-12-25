@@ -32,15 +32,15 @@
 
 ### DNS 防绕行（`DNS-Guard.lpx`）
 
-定位是阻止 App 内置的第三方 DoH/DoT 解析端点绕过 Loon 的 FakeIP、域名分流与去广告规则，而不是替代主配置去拦截运营商明文 DNS。当前共 35 条精确规则，覆盖 Cloudflare、Google、NextDNS、Quad9、AdGuard、Control D、OpenDNS、Mullvad、360、DNS.SB 的常见 DoH/DoT 专用域名，以及 Quad9 和 Control D 的专用 IPv4 解析地址。
+定位是阻止 App 内置的第三方 DoH/DoT 解析端点绕过 Loon 的 FakeIP、域名分流与去广告规则，而不是替代主配置去拦截运营商明文 DNS。当前共 37 条精确规则，覆盖 Cloudflare、Google、NextDNS、Quad9、AdGuard、Control D、OpenDNS、Mullvad、DNSPod（`doh.pub`/`dot.pub`）、360、DNS.SB 的常见 DoH/DoT 专用域名，以及 Quad9 和 Control D 的专用 IPv4 解析地址。
 
 [Raw 安装地址](https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/plugins/DNS-Guard.lpx)
 
-配合 `MyLoon.lcf` 的国内加密直连 DNS（`dns.alidns.com`、`doh.pub`，App 侧 DoH 流量模式设为 `DIRECT`）、`hijack-dns = *:53`、`disable-udp-ports = 853,784,8853`、TCP 53/853 拦截，以及关闭“包含系统 DNS 地址”与“查询回落”一起使用；国内 App 的 HTTPDNS 由主配置中的 `Block_HTTPDNS.lpx` 互补处理。
+配合 `MyLoon.lcf` 的国内加密直连 DNS（`dns.alidns.com`，普通 DNS `223.5.5.5,223.6.6.6`，App 侧 DoH 流量模式设为 `DIRECT`）、`hijack-dns = *:53`、`disable-udp-ports = 853,784,8853`、TCP 53/853 拦截，以及关闭“包含系统 DNS 地址”与“查询回落”一起使用；国内 App 的 HTTPDNS 由主配置中的 `Block_HTTPDNS.lpx` 互补处理。
 
 明确放行的范围与边界：
 
-- **放行主配置 DoH**：默认放行 `dns.alidns.com` 与 `doh.pub`；如果你自己的主配置改用了插件拦截列表里的解析器，请先移除对应拦截条目。
+- **放行主配置 DoH**：默认仅放行 `dns.alidns.com`；如果你自己的主配置改用了插件拦截列表里的解析器，请先移除对应拦截条目。
 - **不拦截裸 IP**：不拦截 `1.1.1.1`、`8.8.8.8` 等公共裸 IP，避免误伤测速、WARP 或普通 HTTPS 访问。
 - **不拦截 Apple 系统解析**：不拦截 `doh.dns.apple.com`、`mask.icloud.com` 等系统与 iCloud/Private Relay 相关域名。
 - **不加入 Firefox Canary 域名**：未加入 `use-application-dns.net`，因为主配置使用 `dns-reject-mode = LoopbackIP`（返回回环地址而非 `NXDOMAIN`），拦截后无法触发 Firefox 自动关闭内置 DoH 的机制。
@@ -64,7 +64,7 @@
 
 #### 工作方式与边界
 
-- **每次下载先测速**。Raw、Release 和源码包分别检测小样本，按有效响应耗时选镜像。同类并发请求共用当前这一轮，下一次独立下载重新测速。测速窗口默认 2.5 秒，插件没有定时或切网任务。
+- **按类型测速并缓存 5 分钟**。Raw、Release 和源码包分别检测小样本，按有效响应耗时选镜像；成功结果在 5 分钟内直接复用，不重复探测；镜像池变化会立即失效重测，全失败结果不缓存。同类并发请求共用当前这一轮测速，测速窗口默认 2.5 秒，插件没有定时或切网任务。
 - **直连候选**。内置 8 个 HTTPS 镜像，候选域名和探测跳转地址均限制在插件已标为 `DIRECT` 的 5 个域名范围内。全挂时沿用原 GitHub 策略。小样本测速反映当时的可用性和响应时间，单个下载的跳转和带宽由镜像决定。
 - **公开文件范围**。处理 `GET`/`HEAD` 下载路径。鉴权头、Cookie、带签名或其他非普通查询参数的 URL、本仓库配置和脚本下载均按原策略。添加 `direct_github=1` 可跳过加速。
 - **使用条件**。Loon **3.5.1 (983)** 或以上版本，启用 MitM 并信任 Loon CA。镜像会收到公开下载地址。下载可执行文件时应校验上游签名或散列。

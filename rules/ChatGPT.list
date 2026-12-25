@@ -1,5 +1,5 @@
 # NAME: ChatGPT
-# TOTAL: 45
+# TOTAL: 29
 # Standalone Loon rules for ChatGPT, OpenAI services and their dependencies.
 # Bind this subscription to the ChatGPT policy.
 # Reference: https://github.com/VPSDance/ai-proxy-rules/tree/a4b6c678e48da9ba10183ebd02129b0a5bee8ca6/rules/loon/openai.list
@@ -24,26 +24,10 @@ DOMAIN,openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net
 DOMAIN,openaicomproductionae4b.blob.core.windows.net
 DOMAIN,production-openaicom-storage.azureedge.net
 DOMAIN,openaicom.imgix.net
-DOMAIN-SUFFIX,auth0.com
 DOMAIN-SUFFIX,openai-api.arkoselabs.com
 DOMAIN-SUFFIX,client-api.arkoselabs.com
-DOMAIN,cdn.workos.com
-DOMAIN,forwarder.workos.com
-DOMAIN,frontend-apps-multi-region.workos.com
-DOMAIN,setup.workos.com
-DOMAIN,images.workoscdn.com
-DOMAIN,workos.imgix.net
 DOMAIN,humb.apple.com
 DOMAIN-SUFFIX,appattest.apple.com
-DOMAIN-SUFFIX,identrust.com
-DOMAIN-SUFFIX,api.statsig.com
-DOMAIN-SUFFIX,events.statsigapi.net
-DOMAIN-SUFFIX,featuregates.org
-DOMAIN-SUFFIX,intercom.io
-DOMAIN-SUFFIX,intercomcdn.com
-DOMAIN-SUFFIX,ct.sendgrid.net
-DOMAIN,js.stripe.com
-DOMAIN-SUFFIX,browser-intake-datadoghq.com
 DOMAIN,o207216.ingest.sentry.io
 DOMAIN,o33249.ingest.sentry.io
 DOMAIN,o33249.ingest.us.sentry.io

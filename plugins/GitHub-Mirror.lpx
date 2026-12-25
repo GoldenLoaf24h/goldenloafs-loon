@@ -1,11 +1,11 @@
 #!name = GitHub 镜像加速
-#!desc = 每次独立的公开 Raw、Release 或源码包下载，先直连测速再选最快可用镜像。同类型并发下载共享正在进行的测速，无后台任务。
+#!desc = 公开 Raw、Release 或源码包下载按类型先直连测速择优，成功结果 5 分钟内复用；同类型并发下载共享正在进行的测速，无后台任务。
 #!author = GoldenLoaf24h
 #!homepage = https://github.com/GoldenLoaf24h/goldenloafs-loon/tree/main/plugins
 #!icon = https://raw.githubusercontent.com/luestr/IconResource/main/App_icon/120px/GitHub.png
 #!system = iOS,iPadOS
 #!loon_version = 3.5.1(983)
-#!date = 2026-11-29
+#!date = 2026-12-25
 #!tag = GitHub, 工具
 #!type = normal
 
@@ -24,7 +24,7 @@ DOMAIN-SUFFIX,ghproxy.net,DIRECT
 DOMAIN-SUFFIX,ghfast.top,DIRECT
 
 [Script]
-request if (${request.method} == "GET" || ${request.method} == "HEAD") && ${request.header['Authorization']} == null && ${url} ~= /^https:\/\/(?:raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|github\.com\/[^\/]+\/[^\/]+\/(?:releases\/(?:latest\/)?download|archive|raw))\//i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js?v=3", {${scope}, ${custom_mirrors}, ${timeout}}) with enable=${enabled}, tag="GitHub 镜像加速", timeout=12
+request if (${request.method} == "GET" || ${request.method} == "HEAD") && ${request.header['Authorization']} == null && ${url} ~= /^https:\/\/(?:raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|github\.com\/[^\/]+\/[^\/]+\/(?:releases\/(?:latest\/)?download|archive|raw))\//i then script("https://raw.githubusercontent.com/GoldenLoaf24h/goldenloafs-loon/main/scripts/github-mirror.js?v=4", {${scope}, ${custom_mirrors}, ${timeout}}) with enable=${enabled}, tag="GitHub 镜像加速", timeout=12
 
 [Mitm]
 hostname = github.com, raw.githubusercontent.com, gist.githubusercontent.com, codeload.github.com
